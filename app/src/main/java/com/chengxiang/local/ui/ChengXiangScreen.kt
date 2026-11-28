@@ -82,6 +82,8 @@ fun ChengXiangScreen() {
     var running by remember { mutableStateOf(false) }
     var downloading by remember { mutableStateOf(false) }
     var downloadPct by remember { mutableIntStateOf(0) }
+    var downloadRead by remember { mutableLongStateOf(0L) }
+    var downloadTotal by remember { mutableLongStateOf(0L) }
     var modelTick by remember { mutableIntStateOf(0) }
     var progress by remember { mutableIntStateOf(0) }
     var status by remember { mutableStateOf("从相册选择照片开始") }
@@ -143,7 +145,9 @@ fun ChengXiangScreen() {
                 downloading = true; downloadPct = 0
                 scope.launch {
                     runCatching {
-                        ModelRepository.download(context) { p -> downloadPct = p }
+                        ModelRepository.download(context) { p, read, total ->
+                            downloadPct = p; downloadRead = read; downloadTotal = total
+                        }
                         modelTick++
                         status = "C 模型已下载"
                     }.onFailure { status = "模型下载失败：${it.message}" }
@@ -152,7 +156,7 @@ fun ChengXiangScreen() {
             }, enabled = !downloading, colors = ButtonDefaults.buttonColors(containerColor = Surface)) {
                 Text(
                     when {
-                        downloading -> "下载模型 $downloadPct%"
+                        downloading -> if (downloadTotal > 0) "下载模型 $downloadPct% · ${downloadRead / 1048576}/${downloadTotal / 1048576}MB" else "连接模型服务器…"
                         cModel != null -> "C 模型就绪 · ${cModel.name}"
                         else -> "下载 C 模型包（约46MB）"
                     }, color = if (cModel != null) Amber else Ivory
