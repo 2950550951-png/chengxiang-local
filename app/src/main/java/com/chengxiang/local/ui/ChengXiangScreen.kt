@@ -34,6 +34,7 @@ import coil.compose.AsyncImage
 import com.chengxiang.local.data.MediaExporter
 import com.chengxiang.local.data.ModelRepository
 import com.chengxiang.local.engine.LocalEngine
+import com.chengxiang.local.engine.VideoProcessor
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -51,6 +52,7 @@ fun ChengXiangScreen() {
     var mediaType by remember { mutableStateOf("image") }
     var mode by remember { mutableStateOf("A") }
     var uri by remember { mutableStateOf<Uri?>(null) }
+    var videoUri by remember { mutableStateOf<Uri?>(null) }
     var output by remember { mutableStateOf<File?>(null) }
     var outputUri by remember { mutableStateOf<Uri?>(null) }
     var running by remember { mutableStateOf(false) }
@@ -70,6 +72,9 @@ fun ChengXiangScreen() {
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { picked -> if (picked != null) { uri = picked; output = null; outputUri = null; status = "已从相册导入" } }
+    val videoPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { picked -> if (picked != null) { videoUri = picked; output = null; outputUri = null; status = "已从相册导入视频" } }
 
     Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding()
         .verticalScroll(rememberScrollState()).padding(16.dp)) {
@@ -128,7 +133,16 @@ fun ChengXiangScreen() {
             .background(Color(0xFF0C1117)).border(1.dp, Color.White.copy(alpha = .08f), RoundedCornerShape(18.dp)),
             contentAlignment = Alignment.Center) {
             if (mediaType == "video") {
-                Text("本地视频模块构建中\nA/C 引擎共用同一任务面板", color = Muted)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(if (videoUri == null) "本地视频 A/C 引擎" else "视频已导入", color = Ivory, fontSize = 20.sp)
+                    Spacer(Modifier.height(6.dp))
+                    Text(if (videoUri == null) "短视频优先 · 2K 输出上限 · 手动选择 A/C" else videoUri!!.lastPathSegment ?: "视频", color = Muted, fontSize = 12.sp)
+                    Spacer(Modifier.height(14.dp))
+                    Button(onClick = { videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) },
+                        colors = ButtonDefaults.buttonColors(containerColor = Amber)) {
+                        Icon(Icons.Outlined.Add, null, tint = Ink); Spacer(Modifier.width(6.dp)); Text("导入视频", color = Ink)
+                    }
+                }
             } else if (uri == null) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("只从系统相册导入", color = Ivory, fontSize = 20.sp)
@@ -153,28 +167,40 @@ fun ChengXiangScreen() {
         }
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Surface)) {
+            Button(onClick = {
+                if (mediaType == "image") picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                else videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+            }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Surface)) {
                 Icon(Icons.Outlined.FolderOpen, null, tint = Ivory); Spacer(Modifier.width(6.dp))
                 Text("从相册导入", color = Ivory)
             }
             Button(onClick = {
-                val u = uri ?: return@Button
-                if (mediaType != "image") { status = "视频模块尚未接入本次构建"; return@Button }
+                val imageUri = uri
+                val video = videoUri
+                if (mediaType == "image" && imageUri == null) return@Button
+                if (mediaType == "video" && video == null) return@Button
                 if (mode == "C" && cModel == null) {
                     status = "C 模式需要先下载模型包"; return@Button
                 }
                 running = true; output = null; outputUri = null
                 scope.launch {
                     runCatching {
-                        val file = engine.enhance(u, scale, sharpen, denoise, detail, "jpg", 94,
-                            mode = mode, ncnnModel = cModel) { p, s ->
-                            progress = p; status = s
+                        if (mediaType == "video") {
+                            val file = VideoProcessor(context).process(video!!,
+                                java.io.File(context.cacheDir, "cx_video_${System.currentTimeMillis()}.mp4"),
+                                mode, cModel, scale, stabilize = true) { p, s -> progress = p; status = s }
+                            output = file
+                            outputUri = MediaExporter.export(context, file,
+                                "CX_${System.currentTimeMillis()}.mp4", "video/mp4")
+                            status = "视频已导出到相册 Movies/澄像"
+                        } else {
+                            val file = engine.enhance(imageUri!!, scale, sharpen, denoise, detail, "jpg", 94,
+                                mode = mode, ncnnModel = cModel) { p, s -> progress = p; status = s }
+                            output = file
+                            outputUri = MediaExporter.export(context, file,
+                                "CX_${System.currentTimeMillis()}.jpg", "image/jpeg")
+                            status = "已导出到相册 Pictures/澄像"
                         }
-                        output = file
-                        outputUri = MediaExporter.export(context, file,
-                            "CX_${System.currentTimeMillis()}.jpg", "image/jpeg")
-                        status = "已导出到相册 Pictures/澄像"
                     }.onFailure { status = it.message ?: "处理失败" }
                     running = false
                 }

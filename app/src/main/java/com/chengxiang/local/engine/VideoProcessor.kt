@@ -1,0 +1,301 @@
+package com.chengxiang.local.engine
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.ImageFormat
+import android.graphics.Rect
+import android.media.*
+import android.net.Uri
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.nio.ByteBuffer
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+/**
+ * Local video A/C pipeline. A: hardware decode/encode + conservative translation
+ * stabilisation. C: same pipeline with NCNN per-frame upscaling.
+ * No server, no network. Tested through CI compile; device performance must be
+ * validated per SoC.
+ */
+class VideoProcessor(private val context: Context) {
+
+    suspend fun process(
+        uri: Uri,
+        outFile: File,
+        mode: String,
+        ncnnModel: NcnnModel?,
+        scale: Int,
+        stabilize: Boolean,
+        onProgress: (Int, String) -> Unit,
+    ): File = withContext(Dispatchers.Default) {
+        val extractor = MediaExtractor()
+        extractor.setDataSource(context, uri, null)
+        var videoTrack = -1
+        var audioTrack = -1
+        var audioFormat: MediaFormat? = null
+        for (i in 0 until extractor.trackCount) {
+            val f = extractor.getTrackFormat(i)
+            val mime = f.getString(MediaFormat.KEY_MIME) ?: continue
+            if (mime.startsWith("video/") && videoTrack < 0) videoTrack = i
+            if (mime.startsWith("audio/") && audioTrack < 0) { audioTrack = i; audioFormat = f }
+        }
+        require(videoTrack >= 0) { "视频没有视频轨道" }
+        val vf = extractor.getTrackFormat(videoTrack)
+        val mime = vf.getString(MediaFormat.KEY_MIME)!!
+        val rawW = vf.getInteger(MediaFormat.KEY_WIDTH)
+        val rawH = vf.getInteger(MediaFormat.KEY_HEIGHT)
+        val durationUs = if (vf.containsKey(MediaFormat.KEY_DURATION)) vf.getLong(MediaFormat.KEY_DURATION) else 0L
+        var fps = if (vf.containsKey(MediaFormat.KEY_FRAME_RATE)) vf.getInteger(MediaFormat.KEY_FRAME_RATE) else 30
+        if (fps <= 0) fps = 30
+
+        val retriever = MediaMetadataRetriever()
+        var rotation = 0
+        try {
+            retriever.setDataSource(context, uri)
+            rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+        } catch (_: Exception) { }
+        retriever.release()
+        val dispW = if (rotation == 90 || rotation == 270) rawH else rawW
+        val dispH = if (rotation == 90 || rotation == 270) rawW else rawH
+        val outW = even(dispW * scale)
+        val outH = even(dispH * scale)
+        require(outW.toLong() * outH <= 2560L * 1440L) {
+            "本地视频输出上限 2K（2560×1440）；请降低倍率或分辨率"
+        }
+
+        val decoder = MediaCodec.createDecoderByType(mime)
+        decoder.configure(vf, null, null, 0)
+        decoder.start()
+        val encoder = MediaCodec.createEncoderByType("video/avc")
+        val ef = MediaFormat.createVideoFormat("video/avc", outW, outH).apply {
+            setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
+            setInteger(MediaFormat.KEY_BIT_RATE, max(3_000_000, outW * outH * 4))
+            setInteger(MediaFormat.KEY_FRAME_RATE, fps)
+            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+        }
+        encoder.configure(ef, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        encoder.start()
+        val muxer = MediaMuxer(outFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        val audioMuxTrack = if (audioTrack >= 0 && audioFormat != null) muxer.addTrack(audioFormat!!) else -1
+        var videoMuxTrack = -1
+        var muxStarted = false
+        val ncnn = if (mode == "C" && ncnnModel != null) NcnnEngine().also {
+            if (!it.open(ncnnModel, gpu = true, threads = 4)) { it.close(); error("NCNN 模型启动失败") }
+        } else null
+        var prevSmall: IntArray? = null
+        var prevProc: Bitmap? = null
+        var lastPts = 0L
+        var decInDone = false
+        var decOutDone = false
+
+        fun drainEncoder(end: Boolean) {
+            val bi = MediaCodec.BufferInfo()
+            while (true) {
+                val idx = encoder.dequeueOutputBuffer(bi, if (end) 10000 else 0)
+                if (idx == MediaCodec.INFO_TRY_AGAIN_LATER) {
+                    if (!end) break else continue
+                }
+                if (idx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    videoMuxTrack = muxer.addTrack(encoder.outputFormat)
+                    if (!muxStarted) { muxer.start(); muxStarted = true }
+                    continue
+                }
+                if (idx < 0) continue
+                if (bi.size > 0 && muxStarted && videoMuxTrack >= 0) {
+                    val b = encoder.getOutputBuffer(idx)!!
+                    b.position(bi.offset); b.limit(bi.offset + bi.size)
+                    muxer.writeSampleData(videoMuxTrack, b, bi)
+                }
+                encoder.releaseOutputBuffer(idx, false)
+                if ((bi.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) break
+                if (!end) break
+            }
+        }
+
+        fun feedEncoder(bmp: Bitmap, pts: Long) {
+            var attempts = 0
+            while (attempts++ < 100) {
+                val idx = encoder.dequeueInputBuffer(10000)
+                if (idx < 0) continue
+                val image = encoder.getInputImage(idx)
+                if (image == null) { encoder.queueInputBuffer(idx, 0, 0, pts, 0); return }
+                fillYuv(image, bmp)
+                encoder.queueInputBuffer(idx, 0, 0, pts, 0)
+                return
+            }
+            error("编码器输入超时")
+        }
+
+        try {
+            extractor.selectTrack(videoTrack)
+            val info = MediaCodec.BufferInfo()
+            while (!decOutDone) {
+                if (!decInDone) {
+                    val idx = decoder.dequeueInputBuffer(10000)
+                    if (idx >= 0) {
+                        val buf = decoder.getInputBuffer(idx)!!
+                        val size = extractor.readSampleData(buf, 0)
+                        if (size < 0) {
+                            decoder.queueInputBuffer(idx, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            decInDone = true
+                        } else {
+                            decoder.queueInputBuffer(idx, 0, size, extractor.sampleTime, 0)
+                            extractor.advance()
+                        }
+                    }
+                }
+                val outIdx = decoder.dequeueOutputBuffer(info, 10000)
+                if (outIdx >= 0) {
+                    val eos = (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
+                    if (info.size > 0) {
+                        val image = decoder.getOutputImage(outIdx)
+                        if (image != null) {
+                            var bmp = imageToBitmap(image)
+                            image.close()
+                            bmp = rotate(bmp, rotation)
+                            bmp = stabilize(bmp, prevSmall, stabilize) { prevSmall = it }
+                            val processed = if (ncnn != null) {
+                                val up = ncnn.upscale(bmp, scale, 256)
+                                if (up != null) { if (up !== bmp) bmp.recycle(); up }
+                                else scaleBitmap(bmp, outW, outH)
+                            } else scaleBitmap(bmp, outW, outH)
+                            if (prevProc != null && stabilize) {
+                                val blended = Bitmap.createBitmap(processed.width, processed.height, Bitmap.Config.ARGB_8888)
+                                val c = Canvas(blended)
+                                c.drawBitmap(prevProc!!, 0f, 0f, null)
+                                val p = android.graphics.Paint().apply { alpha = 45 }
+                                c.drawBitmap(processed, 0f, 0f, p)
+                                processed.recycle()
+                                prevProc?.recycle()
+                                prevProc = blended
+                                feedEncoder(blended, info.presentationTimeUs)
+                            } else {
+                                prevProc?.recycle(); prevProc = processed
+                                feedEncoder(processed, info.presentationTimeUs)
+                            }
+                            lastPts = info.presentationTimeUs
+                            if (durationUs > 0) onProgress((info.presentationTimeUs * 100 / durationUs).toInt().coerceIn(0, 99), "视频帧处理中")
+                        }
+                    }
+                    decoder.releaseOutputBuffer(outIdx, false)
+                    if (eos) decOutDone = true
+                }
+                drainEncoder(false)
+            }
+            drainEncoder(true)
+            if (audioMuxTrack >= 0 && audioFormat != null) {
+                onProgress(99, "封装音轨")
+                extractor.selectTrack(audioTrack)
+                extractor.seekTo(0, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+                val ab = ByteBuffer.allocateDirect(512 * 1024)
+                while (true) {
+                    ab.clear()
+                    val n = extractor.readSampleData(ab, 0)
+                    if (n < 0) break
+                    val bi = MediaCodec.BufferInfo().apply {
+                        set(0, n, extractor.sampleTime, extractor.sampleFlags)
+                    }
+                    if (muxStarted) muxer.writeSampleData(audioMuxTrack, ab, bi)
+                    extractor.advance()
+                }
+            }
+            onProgress(100, "完成")
+            outFile
+        } finally {
+            try { decoder.stop() } catch (_: Exception) {}
+            try { decoder.release() } catch (_: Exception) {}
+            try { encoder.stop() } catch (_: Exception) {}
+            try { encoder.release() } catch (_: Exception) {}
+            try { if (muxStarted) muxer.stop() } catch (_: Exception) {}
+            try { muxer.release() } catch (_: Exception) {}
+            try { extractor.release() } catch (_: Exception) {}
+            prevProc?.recycle(); ncnn?.close()
+        }
+    }
+
+    private fun even(v: Int) = (v / 2) * 2
+
+    private fun rotate(bmp: Bitmap, deg: Int): Bitmap {
+        if (deg == 0) return bmp
+        val m = android.graphics.Matrix().apply { postRotate(deg.toFloat()) }
+        return Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true).also { bmp.recycle() }
+    }
+
+    private fun scaleBitmap(bmp: Bitmap, w: Int, h: Int): Bitmap =
+        if (bmp.width == w && bmp.height == h) bmp else Bitmap.createScaledBitmap(bmp, w, h, true).also { bmp.recycle() }
+
+    /** Small translation-only auto-crop stabiliser. */
+    private fun stabilize(src: Bitmap, prev: IntArray?, enabled: Boolean,
+                          save: (IntArray) -> Unit): Bitmap {
+        val smallW = 96
+        val smallH = max(1, (src.height.toFloat() / src.width * smallW).roundToInt())
+        val small = Bitmap.createScaledBitmap(src, smallW, smallH, true)
+        val gray = IntArray(smallW * smallH) { i -> small.getPixel(i % smallW, i / smallW).let {
+            ((Color.red(it) * 299 + Color.green(it) * 587 + Color.blue(it) * 114) / 1000) } }
+        small.recycle()
+        if (!enabled || prev == null) { save(gray); return src }
+        var bestX = 0; var bestY = 0; var best = Long.MAX_VALUE
+        for (dy in -3..3) for (dx in -3..3) {
+            var diff = 0L; var n = 0
+            for (y in 4 until smallH - 4 step 2) for (x in 4 until smallW - 4 step 2) {
+                diff += abs(gray[y * smallW + x] - prev[(y + dy) * smallW + x + dx]); n++
+            }
+            if (n > 0 && diff / n < best) { best = diff / n; bestX = dx; bestY = dy }
+        }
+        save(gray)
+        if (best > 10) return src
+        val maxShift = (src.width * 0.02f).roundToInt().coerceAtLeast(1)
+        val sx = (bestX * src.width / smallW).coerceIn(-maxShift, maxShift)
+        val sy = (bestY * src.height / smallH).coerceIn(-maxShift, maxShift)
+        if (sx == 0 && sy == 0) return src
+        val crop = 0.02f
+        val cw = (src.width * (1 - crop * 2)).toInt()
+        val ch = (src.height * (1 - crop * 2)).toInt()
+        val left = (src.width * crop + sx).toInt().coerceIn(0, src.width - cw)
+        val top = (src.height * crop + sy).toInt().coerceIn(0, src.height - ch)
+        return Bitmap.createBitmap(src, left, top, cw, ch).also { src.recycle() }
+    }
+
+    private fun imageToBitmap(image: Image): Bitmap {
+        val w = image.width; val h = image.height
+        val yp = image.planes[0]; val up = image.planes[1]; val vp = image.planes[2]
+        val yb = yp.buffer; val ub = up.buffer; val vb = vp.buffer
+        val out = IntArray(w * h)
+        for (y in 0 until h) for (x in 0 until w) {
+            val yy = (yb.get(y * yp.rowStride + x * yp.pixelStride).toInt() and 255)
+            val u = (ub.get((y / 2) * up.rowStride + (x / 2) * up.pixelStride).toInt() and 255) - 128
+            val v = (vb.get((y / 2) * vp.rowStride + (x / 2) * vp.pixelStride).toInt() and 255) - 128
+            val r = (yy + 1.402 * v).toInt().coerceIn(0, 255)
+            val g = (yy - 0.344 * u - 0.714 * v).toInt().coerceIn(0, 255)
+            val b = (yy + 1.772 * u).toInt().coerceIn(0, 255)
+            out[y * w + x] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+        }
+        return Bitmap.createBitmap(out, w, h, Bitmap.Config.ARGB_8888)
+    }
+
+    private fun fillYuv(image: Image, bmp: Bitmap) {
+        val w = image.width; val h = image.height
+        val yp = image.planes[0]; val up = image.planes[1]; val vp = image.planes[2]
+        val yb = yp.buffer; val ub = up.buffer; val vb = vp.buffer
+        val scaled = if (bmp.width != w || bmp.height != h) Bitmap.createScaledBitmap(bmp, w, h, true) else bmp
+        val pixels = IntArray(w * h); scaled.getPixels(pixels, 0, w, 0, 0, w, h)
+        for (y in 0 until h) for (x in 0 until w) {
+            val c = pixels[y * w + x]
+            val r = Color.red(c); val g = Color.green(c); val b = Color.blue(c)
+            val yy = (0.299 * r + 0.587 * g + 0.114 * b).toInt().coerceIn(0, 255)
+            yb.put(y * yp.rowStride + x * yp.pixelStride, yy.toByte())
+            if (x % 2 == 0 && y % 2 == 0) {
+                val u = (-0.169 * r - 0.331 * g + 0.5 * b + 128).toInt().coerceIn(0, 255)
+                val v = (0.5 * r - 0.419 * g - 0.081 * b + 128).toInt().coerceIn(0, 255)
+                ub.put((y / 2) * up.rowStride + (x / 2) * up.pixelStride, u.toByte())
+                vb.put((y / 2) * vp.rowStride + (x / 2) * vp.pixelStride, v.toByte())
+            }
+        }
+        if (scaled !== bmp) scaled.recycle()
+    }
+}
