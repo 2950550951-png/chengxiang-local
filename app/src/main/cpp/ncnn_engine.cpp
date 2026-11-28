@@ -108,7 +108,7 @@ Java_com_chengxiang_local_engine_NcnnEngine_nativeUpscale(
             ncnn::Mat out;
             if (ex.extract(s->output_name.c_str(), out) != 0) { ok = false; break; }
             ncnn::Mat unpacked;
-            if (out.elempack != 1) ncnn::convert_packing(out, unpacked, 1, 1);
+            if (out.elempack != 1) ncnn::convert_packing(out, unpacked, 1);
             const ncnn::Mat& res = out.elempack == 1 ? out : unpacked;
             int copy_w = tw * scale, copy_h = th * scale;
             int cxo = (ox - sx0) * scale, cyo = (oy - sy0) * scale;
