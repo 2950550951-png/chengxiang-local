@@ -101,6 +101,7 @@ fun ChengXiangScreen() {
     var stabilize by remember { mutableStateOf(true) }
     var temporal by remember { mutableStateOf(true) }
     var preDownscale by remember { mutableStateOf(false) }
+    var focusFix by remember { mutableStateOf(false) }
     var quality by remember { mutableIntStateOf(94) }
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
@@ -234,7 +235,7 @@ fun ChengXiangScreen() {
                             val file = VideoProcessor(context).process(video!!,
                                 java.io.File(context.cacheDir, "cx_video_${System.currentTimeMillis()}.mp4"),
                                 mode, cModel, scale, stabilize = stabilize, temporal = temporal,
-                                grain = grain.toInt()) { p, s -> progress = p; status = s }
+                                grain = grain.toInt(), focusFix = focusFix) { p, s -> progress = p; status = s }
                             output = file
                             outputUri = MediaExporter.export(context, file,
                                 "CX_${System.currentTimeMillis()}.mp4", "video/mp4")
@@ -320,6 +321,11 @@ fun ChengXiangScreen() {
             Text("预降采样（仅图片大图）", color = Ivory, fontSize = 12.sp)
             Spacer(Modifier.weight(1f))
             Switch(checked = preDownscale, onCheckedChange = { preDownscale = it })
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Focus Fix 对焦修复（视频）", color = Ivory, fontSize = 12.sp)
+            Spacer(Modifier.weight(1f))
+            Switch(checked = focusFix, onCheckedChange = { focusFix = it })
         }
         SliderRow("输出质量", quality.toFloat(), 60f, 100f) { quality = it.toInt() }
         Spacer(Modifier.height(8.dp))

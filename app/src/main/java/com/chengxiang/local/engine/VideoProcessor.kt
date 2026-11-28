@@ -33,6 +33,7 @@ class VideoProcessor(private val context: Context) {
         stabilize: Boolean,
         temporal: Boolean = true,
         grain: Int = 0,
+        focusFix: Boolean = false,
         onProgress: (Int, String) -> Unit,
     ): File = withContext(Dispatchers.Default) {
         val extractor = MediaExtractor()
@@ -161,11 +162,16 @@ class VideoProcessor(private val context: Context) {
                             image.close()
                             bmp = rotate(bmp, rotation)
                             bmp = stabilize(bmp, prevSmall, stabilize) { prevSmall = it }
-                            val processed = if (ncnn != null) {
+                            var processed = if (ncnn != null) {
                                 val up = ncnn.upscale(bmp, scale, 256)
                                 if (up != null) { if (up !== bmp) bmp.recycle(); up }
                                 else scaleBitmap(bmp, outW, outH)
                             } else scaleBitmap(bmp, outW, outH)
+                            if (focusFix) {
+                                val focused = focusFrame(processed)
+                                if (focused !== processed) processed.recycle()
+                                processed = focused
+                            }
                             if (prevProc != null && temporal) {
                                 val blended = Bitmap.createBitmap(processed.width, processed.height, Bitmap.Config.ARGB_8888)
                                 val c = Canvas(blended)
@@ -225,6 +231,27 @@ class VideoProcessor(private val context: Context) {
     }
 
     private fun even(v: Int) = (v / 2) * 2
+
+    private fun focusFrame(src: Bitmap): Bitmap {
+        val w = src.width; val h = src.height
+        val px = IntArray(w * h); src.getPixels(px, 0, w, 0, 0, w, h)
+        val out = IntArray(w * h)
+        for (y in 0 until h) for (x in 0 until w) {
+            val c = px[y * w + x]
+            var r = 0; var g = 0; var b = 0
+            for (dy in -1..1) for (dx in -1..1) {
+                val p = px[(y + dy).coerceIn(0, h - 1) * w + (x + dx).coerceIn(0, w - 1)]
+                r += (p shr 16) and 255; g += (p shr 8) and 255; b += p and 255
+            }
+            val cr = (c shr 16) and 255; val cg = (c shr 8) and 255; val cb = c and 255
+            val nr = (cr + (cr - r / 9) * 0.25f).toInt().coerceIn(0, 255)
+            val ng = (cg + (cg - g / 9) * 0.25f).toInt().coerceIn(0, 255)
+            val nb = (cb + (cb - b / 9) * 0.25f).toInt().coerceIn(0, 255)
+            out[y * w + x] = (c and 0xFF000000.toInt()) or (nr shl 16) or (ng shl 8) or nb
+        }
+        src.recycle()
+        return Bitmap.createBitmap(out, w, h, Bitmap.Config.ARGB_8888)
+    }
 
     private fun addGrain(src: Bitmap, amount: Int): Bitmap {
         val w = src.width; val h = src.height
