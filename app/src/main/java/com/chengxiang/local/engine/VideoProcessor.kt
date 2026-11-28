@@ -178,7 +178,7 @@ class VideoProcessor(private val context: Context) {
                                 if (focused !== processed) processed.recycle()
                                 processed = focused
                             }
-                            run {
+                            if (mode == "C") {
                                 val adjusted = adjustFrame(processed, denoise, artifact, detail, sharpen)
                                 if (adjusted !== processed) processed.recycle()
                                 processed = adjusted
