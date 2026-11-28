@@ -48,6 +48,24 @@ private val Surface = Color(0xFF11171F)
 private val Ivory = Color(0xFFF2EDE3)
 private val Muted = Color(0xFF8A929D)
 
+private data class LocalModel(
+    val label: String, val sharpen: Float, val denoise: Float, val detail: Float,
+    val preferDenoise: Boolean,
+)
+
+private val LocalModels = listOf(
+    LocalModel("衡 · 通用", 20f, 16f, 26f, false),
+    LocalModel("真 · 保真", 10f, 8f, 12f, false),
+    LocalModel("微 · 低清", 28f, 28f, 32f, true),
+    LocalModel("复 · 老照片", 16f, 24f, 20f, true),
+    LocalModel("绘 · 线条", 8f, 6f, 16f, false),
+    LocalModel("文 · 文字", 6f, 4f, 12f, false),
+    LocalModel("颜 · 人脸", 14f, 18f, 18f, true),
+    LocalModel("净 · 降噪", 10f, 40f, 18f, true),
+    LocalModel("解 · 去块", 12f, 24f, 24f, true),
+    LocalModel("夜 · 低照", 8f, 45f, 22f, true),
+)
+
 @Composable
 fun ChengXiangScreen() {
     val context = LocalContext.current
@@ -66,10 +84,10 @@ fun ChengXiangScreen() {
     var modelTick by remember { mutableIntStateOf(0) }
     var progress by remember { mutableIntStateOf(0) }
     var status by remember { mutableStateOf("从相册选择照片开始") }
-    var model by remember { mutableStateOf("衡 · 通用") }
+    var model by remember { mutableStateOf(LocalModels.first()) }
     var scale by remember { mutableIntStateOf(2) }
-    val cModel = remember(scale, mode, modelTick) {
-        if (mode == "C") ModelRepository.findModel(context, scale, true) else null
+    val cModel = remember(scale, mode, modelTick, model) {
+        if (mode == "C") ModelRepository.findModel(context, scale, model.preferDenoise) else null
     }
     var sharpen by remember { mutableFloatStateOf(20f) }
     var denoise by remember { mutableFloatStateOf(16f) }
@@ -240,11 +258,13 @@ fun ChengXiangScreen() {
         Spacer(Modifier.height(14.dp))
         Text("模型", color = Amber, fontSize = 10.sp, letterSpacing = 2.sp)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("衡 · 通用", "真 · 保真", "微 · 低清", "复 · 老照片", "绘 · 线条", "文 · 文字", "颜 · 人脸", "净 · 降噪", "解 · 去块", "夜 · 低照").forEach { m ->
-                Text(m, color = if (model == m) Ink else Muted,
+            LocalModels.forEach { m ->
+                Text(m.label, color = if (model == m) Ink else Muted,
                     modifier = Modifier.clip(RoundedCornerShape(8.dp))
                         .background(if (model == m) Amber else Surface)
-                        .clickable { model = m }.padding(horizontal = 12.dp, vertical = 8.dp))
+                        .clickable {
+                            model = m; sharpen = m.sharpen; denoise = m.denoise; detail = m.detail
+                        }.padding(horizontal = 12.dp, vertical = 8.dp))
             }
         }
         Spacer(Modifier.height(10.dp))
@@ -260,6 +280,9 @@ fun ChengXiangScreen() {
         SliderRow("亮度降噪", denoise, 0f, 100f) { denoise = it }
         SliderRow("细节恢复", detail, 0f, 100f) { detail = it }
         Spacer(Modifier.height(8.dp))
+        Text("防崩坏：不做生成式人脸、不自动调色；锐化受局部极值夹紧。C 模式人脸特写建议切 A。",
+            color = Muted, fontSize = 10.sp)
+        Spacer(Modifier.height(4.dp))
         Text(status, color = if (running) Amber else Muted, fontSize = 12.sp)
         Spacer(Modifier.height(30.dp))
     }
