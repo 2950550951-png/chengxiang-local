@@ -21,13 +21,20 @@ class LocalEngine(private val context: Context) {
                         format: String, quality: Int, mode: String = "A",
                         ncnnModel: NcnnModel? = null, chroma: Float = 15f,
                         artifact: Float = 20f, grain: Float = 0f,
-                        faceProtect: Boolean = true,
+                        faceProtect: Boolean = true, preDownscale: Boolean = false,
+                        qualityOverride: Int = 94,
                         onProgress: (Int, String) -> Unit): File =
         withContext(Dispatchers.Default) {
             onProgress(5, "解码原片")
             val src = context.contentResolver.openInputStream(uri)?.use(BitmapFactory::decodeStream)
                 ?: error("无法读取图片")
+            val targetW = src.width * scale; val targetH = src.height * scale
             var working = src
+            if (preDownscale && scale > 1 && minOf(src.width, src.height) > 1000) {
+                working = Bitmap.createScaledBitmap(src, (src.width * 0.85f).toInt(),
+                    (src.height * 0.85f).toInt(), true)
+                src.recycle()
+            }
             if (mode == "C" && ncnnModel != null) {
                 onProgress(18, "NCNN Vulkan 分块推理")
                 val engine = NcnnEngine()
@@ -51,13 +58,17 @@ class LocalEngine(private val context: Context) {
             val safeSharpen = if (faceProtect && containsFace(denoised)) sharpen * 0.55f else sharpen
             var sharpened = conservativeSharpen(denoised, safeSharpen / 100f, denoise / 100f, detail / 100f)
             if (grain > 0f) sharpened = addGrain(sharpened, grain)
+            if (sharpened.width != targetW || sharpened.height != targetH) {
+                val resized = Bitmap.createScaledBitmap(sharpened, targetW, targetH, true)
+                sharpened.recycle(); sharpened = resized
+            }
             onProgress(80, "编码输出")
             val ext = if (format == "png") "png" else if (format == "webp") "webp" else "jpg"
             val out = File(context.cacheDir, "cx_${System.currentTimeMillis()}.$ext")
             out.outputStream().use { stream ->
                 val fmt = when (ext) { "png" -> Bitmap.CompressFormat.PNG
                     "webp" -> Bitmap.CompressFormat.WEBP else -> Bitmap.CompressFormat.JPEG }
-                sharpened.compress(fmt, quality.coerceIn(60, 100), stream)
+                sharpened.compress(fmt, qualityOverride.coerceIn(60, 100), stream)
             }
             onProgress(100, "完成")
             out

@@ -31,6 +31,8 @@ class VideoProcessor(private val context: Context) {
         ncnnModel: NcnnModel?,
         scale: Int,
         stabilize: Boolean,
+        temporal: Boolean = true,
+        grain: Int = 0,
         onProgress: (Int, String) -> Unit,
     ): File = withContext(Dispatchers.Default) {
         val extractor = MediaExtractor()
@@ -164,7 +166,7 @@ class VideoProcessor(private val context: Context) {
                                 if (up != null) { if (up !== bmp) bmp.recycle(); up }
                                 else scaleBitmap(bmp, outW, outH)
                             } else scaleBitmap(bmp, outW, outH)
-                            if (prevProc != null && stabilize) {
+                            if (prevProc != null && temporal) {
                                 val blended = Bitmap.createBitmap(processed.width, processed.height, Bitmap.Config.ARGB_8888)
                                 val c = Canvas(blended)
                                 c.drawBitmap(prevProc!!, 0f, 0f, null)
@@ -173,10 +175,14 @@ class VideoProcessor(private val context: Context) {
                                 processed.recycle()
                                 prevProc?.recycle()
                                 prevProc = blended
-                                feedEncoder(blended, info.presentationTimeUs)
+                                val finalFrame = if (grain > 0) addGrain(blended, grain) else blended
+                                feedEncoder(finalFrame, info.presentationTimeUs)
+                                if (finalFrame !== blended) finalFrame.recycle()
                             } else {
                                 prevProc?.recycle(); prevProc = processed
-                                feedEncoder(processed, info.presentationTimeUs)
+                                val finalFrame = if (grain > 0) addGrain(processed, grain) else processed
+                                feedEncoder(finalFrame, info.presentationTimeUs)
+                                if (finalFrame !== processed) finalFrame.recycle()
                             }
                             lastPts = info.presentationTimeUs
                             if (durationUs > 0) onProgress((info.presentationTimeUs * 100 / durationUs).toInt().coerceIn(0, 99), "视频帧处理中")
@@ -219,6 +225,21 @@ class VideoProcessor(private val context: Context) {
     }
 
     private fun even(v: Int) = (v / 2) * 2
+
+    private fun addGrain(src: Bitmap, amount: Int): Bitmap {
+        val w = src.width; val h = src.height
+        val px = IntArray(w * h); src.getPixels(px, 0, w, 0, 0, w, h)
+        val rnd = java.util.Random(7L)
+        val amp = (amount.coerceIn(0, 100) / 100f) * 10f
+        for (i in px.indices) {
+            val c = px[i]; val n = ((rnd.nextFloat() - .5f) * amp).toInt()
+            val r = (((c shr 16) and 255) + n).coerceIn(0, 255)
+            val g = (((c shr 8) and 255) + n).coerceIn(0, 255)
+            val b = ((c and 255) + n).coerceIn(0, 255)
+            px[i] = (c and 0xFF000000.toInt()) or (r shl 16) or (g shl 8) or b
+        }
+        return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
+    }
 
     private fun rotate(bmp: Bitmap, deg: Int): Bitmap {
         if (deg == 0) return bmp

@@ -99,6 +99,9 @@ fun ChengXiangScreen() {
     var grain by remember { mutableFloatStateOf(0f) }
     var faceProtect by remember { mutableStateOf(true) }
     var stabilize by remember { mutableStateOf(true) }
+    var temporal by remember { mutableStateOf(true) }
+    var preDownscale by remember { mutableStateOf(false) }
+    var quality by remember { mutableIntStateOf(94) }
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { picked -> if (picked != null) { uri = picked; output = null; outputUri = null; status = "已从相册导入" } }
@@ -230,7 +233,8 @@ fun ChengXiangScreen() {
                         if (mediaType == "video") {
                             val file = VideoProcessor(context).process(video!!,
                                 java.io.File(context.cacheDir, "cx_video_${System.currentTimeMillis()}.mp4"),
-                                mode, cModel, scale, stabilize = stabilize) { p, s -> progress = p; status = s }
+                                mode, cModel, scale, stabilize = stabilize, temporal = temporal,
+                                grain = grain.toInt()) { p, s -> progress = p; status = s }
                             output = file
                             outputUri = MediaExporter.export(context, file,
                                 "CX_${System.currentTimeMillis()}.mp4", "video/mp4")
@@ -303,10 +307,21 @@ fun ChengXiangScreen() {
             Switch(checked = faceProtect, onCheckedChange = { faceProtect = it })
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("视频防抖 + 帧间混合", color = Ivory, fontSize = 12.sp)
+            Text("视频防抖（平移裁切）", color = Ivory, fontSize = 12.sp)
             Spacer(Modifier.weight(1f))
             Switch(checked = stabilize, onCheckedChange = { stabilize = it })
         }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("视频帧间一致性", color = Ivory, fontSize = 12.sp)
+            Spacer(Modifier.weight(1f))
+            Switch(checked = temporal, onCheckedChange = { temporal = it })
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("预降采样（仅图片大图）", color = Ivory, fontSize = 12.sp)
+            Spacer(Modifier.weight(1f))
+            Switch(checked = preDownscale, onCheckedChange = { preDownscale = it })
+        }
+        SliderRow("输出质量", quality.toFloat(), 60f, 100f) { quality = it.toInt() }
         Spacer(Modifier.height(8.dp))
         Text("防崩坏：不做生成式人脸、不自动调色；锐化受局部极值夹紧。C 模式人脸特写建议切 A。",
             color = Muted, fontSize = 10.sp)
