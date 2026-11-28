@@ -31,33 +31,56 @@ object ModelRepository {
     suspend fun download(context: Context, onProgress: (Int) -> Unit): Int = withContext(Dispatchers.IO) {
         val root = modelRoot(context)
         root.mkdirs()
-        val client = OkHttpClient()
-        val req = Request.Builder().url(PACK_URL).build()
+        val client = OkHttpClient.Builder()
+            .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(180, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+        val req = Request.Builder().url(PACK_URL)
+            .header("User-Agent", "ChengXiang-Android")
+            .build()
+        val zipFile = File(context.cacheDir, "realcugan-models.zip")
+        if (zipFile.exists()) zipFile.delete()
+        onProgress(0)
         client.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) error("模型下载失败 HTTP ${resp.code}")
-            val body = resp.body ?: error("模型包为空")
+            val body = resp.body ?: error("模型包响应为空")
             val total = body.contentLength()
+            val expected = if (total > 0) total else 48L * 1024 * 1024
             var read = 0L
-            ZipInputStream(java.io.BufferedInputStream(body.byteStream())).use { zip ->
-                while (true) {
-                    val entry = zip.nextEntry ?: break
-                    val name = entry.name
-                    if ((name.endsWith(".param") || name.endsWith(".bin")) &&
-                        name.contains("models-se/")) {
-                        val dst = File(root, File(name).name)
-                        dst.outputStream().use { out ->
-                            val buf = ByteArray(64 * 1024)
-                            while (true) {
-                                val n = zip.read(buf)
-                                if (n < 0) break
-                                out.write(buf, 0, n); read += n
-                                onProgress(if (total > 0) (read * 100 / total).toInt() else 0)
-                            }
-                        }
+            var lastPct = -1
+            body.byteStream().use { input ->
+                zipFile.outputStream().use { out ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        read += n
+                        val pct = ((read * 80) / expected).toInt().coerceIn(0, 80)
+                        if (pct != lastPct) { lastPct = pct; onProgress(pct) }
                     }
                 }
             }
+            if (read < 1024) error("模型包下载不足，请重试")
+            if (total > 0 && read < total) error("模型包下载不完整：$read/$total")
         }
-        modelRoot(context).walkTopDown().count { it.extension == "param" }
+        onProgress(82)
+        var params = 0
+        ZipInputStream(java.io.BufferedInputStream(zipFile.inputStream())).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                val name = entry.name
+                if ((name.endsWith(".param") || name.endsWith(".bin")) &&
+                    name.contains("models-se/")) {
+                    val dst = File(root, File(name).name)
+                    dst.outputStream().use { out -> zip.copyTo(out, 64 * 1024) }
+                    if (dst.extension == "param") params++
+                }
+            }
+        }
+        zipFile.delete()
+        onProgress(100)
+        params
     }
+
 }
