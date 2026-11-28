@@ -92,6 +92,7 @@ fun ChengXiangScreen() {
     var sharpen by remember { mutableFloatStateOf(20f) }
     var denoise by remember { mutableFloatStateOf(16f) }
     var detail by remember { mutableFloatStateOf(26f) }
+    var format by remember { mutableStateOf("jpg") }
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { picked -> if (picked != null) { uri = picked; output = null; outputUri = null; status = "已从相册导入" } }
@@ -268,6 +269,14 @@ fun ChengXiangScreen() {
             }
         }
         Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("jpg", "png", "webp").forEach { f ->
+                Text(f.uppercase(), color = if (format == f) Ink else Muted,
+                    modifier = Modifier.clip(CircleShape).background(if (format == f) Amber else Surface)
+                        .clickable { format = f }.padding(horizontal = 13.dp, vertical = 7.dp))
+            }
+        }
+        Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(1, 2, 3, 4).forEach { s ->
                 Text("${s}×", color = if (scale == s) Ink else Muted,

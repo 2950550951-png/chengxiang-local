@@ -41,8 +41,10 @@ class LocalEngine(private val context: Context) {
                 working = Bitmap.createScaledBitmap(src, src.width * scale, src.height * scale, true)
                 src.recycle()
             }
+            onProgress(55, "边缘感知降噪")
+            val denoised = denoiseBitmap(working, denoise)
             onProgress(65, "保守亮度与光晕护栏")
-            val sharpened = conservativeSharpen(working, sharpen / 100f, denoise / 100f, detail / 100f)
+            val sharpened = conservativeSharpen(denoised, sharpen / 100f, denoise / 100f, detail / 100f)
             onProgress(80, "编码输出")
             val ext = if (format == "png") "png" else if (format == "webp") "webp" else "jpg"
             val out = File(context.cacheDir, "cx_${System.currentTimeMillis()}.$ext")
@@ -54,6 +56,30 @@ class LocalEngine(private val context: Context) {
             onProgress(100, "完成")
             out
         }
+
+    /** Small 3x3 luminance-preserving box blend; never turns the image into a blur. */
+    private fun denoiseBitmap(src: Bitmap, strength: Float): Bitmap {
+        if (strength <= 0f) return src
+        val w = src.width; val h = src.height
+        val pixels = IntArray(w * h); src.getPixels(pixels, 0, w, 0, 0, w, h)
+        val out = IntArray(w * h)
+        val mix = (strength.coerceIn(0f, 100f) / 100f) * 0.55f
+        for (y in 0 until h) for (x in 0 until w) {
+            var r = 0; var g = 0; var b = 0; var n = 0
+            for (dy in -1..1) for (dx in -1..1) {
+                val xx = (x + dx).coerceIn(0, w - 1); val yy = (y + dy).coerceIn(0, h - 1)
+                val c = pixels[yy * w + xx]
+                r += (c shr 16) and 255; g += (c shr 8) and 255; b += c and 255; n++
+            }
+            val c = pixels[y * w + x]
+            val nr = (((c shr 16) and 255) * (1 - mix) + (r / n) * mix).toInt()
+            val ng = (((c shr 8) and 255) * (1 - mix) + (g / n) * mix).toInt()
+            val nb = ((c and 255) * (1 - mix) + (b / n) * mix).toInt()
+            out[y * w + x] = (0xFF shl 24) or (nr shl 16) or (ng shl 8) or nb
+        }
+        src.recycle()
+        return Bitmap.createBitmap(out, w, h, Bitmap.Config.ARGB_8888)
+    }
 
     /** Luma-only unsharp with a local clamp to suppress halos. */
     private fun conservativeSharpen(src: Bitmap, sharpen: Float, denoise: Float, detail: Float): Bitmap {
