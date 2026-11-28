@@ -12,6 +12,13 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Install Android NDK and CMake
+        run: |
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager | head -1)
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "ndk;27.0.12077973" "cmake;3.22.1" "platforms;android-35" "build-tools;35.0.0"
+      - name: Fetch ncnn prebuilt
+        run: ./scripts/fetch-ncnn.sh
       - name: Build debug APK
         run: |
           chmod +x gradlew

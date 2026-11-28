@@ -14,6 +14,8 @@ android {
         versionCode = 1
         versionName = "1.0.0-local"
         ndkVersion = "27.0.12077973"
+        ndk { abiFilters += listOf("arm64-v8a") }
+        externalNativeBuild { cmake { arguments += "-DANDROID_STL=c++_shared" } }
     }
     buildTypes {
         release { isMinifyEnabled = false }
@@ -24,6 +26,7 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true; buildConfig = true }
+    externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt") } }
 }
 
 dependencies {
