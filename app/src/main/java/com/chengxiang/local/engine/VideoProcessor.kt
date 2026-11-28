@@ -34,6 +34,7 @@ class VideoProcessor(private val context: Context) {
         temporal: Boolean = true,
         grain: Int = 0,
         focusFix: Boolean = false,
+        quality: Int = 90,
         onProgress: (Int, String) -> Unit,
     ): File = withContext(Dispatchers.Default) {
         val extractor = MediaExtractor()
@@ -77,7 +78,8 @@ class VideoProcessor(private val context: Context) {
         val encoder = MediaCodec.createEncoderByType("video/avc")
         val ef = MediaFormat.createVideoFormat("video/avc", outW, outH).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
-            setInteger(MediaFormat.KEY_BIT_RATE, max(3_000_000, outW * outH * 4))
+            val q = quality.coerceIn(60, 100) / 100f
+            setInteger(MediaFormat.KEY_BIT_RATE, max(3_000_000, (outW.toLong() * outH * q * 6).toInt()))
             setInteger(MediaFormat.KEY_FRAME_RATE, fps)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
         }
