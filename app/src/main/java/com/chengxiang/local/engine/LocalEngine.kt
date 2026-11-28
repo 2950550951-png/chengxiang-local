@@ -50,13 +50,16 @@ class LocalEngine(private val context: Context) {
                 working = Bitmap.createScaledBitmap(src, src.width * scale, src.height * scale, true)
                 src.recycle()
             }
+            val faceFound = faceProtect && containsFace(working)
+            if (faceFound) onProgress(42, "检测到人脸：降低平滑与锐化，保留皮肤纹理")
             onProgress(45, "色彩杂色抑制")
-            val chromaFixed = chromaDenoise(working, chroma)
+            val chromaFixed = chromaDenoise(working, chroma * if (faceFound) 0.5f else 1f)
             onProgress(55, "边缘感知降噪与压缩块抑制")
-            val denoised = artifactReduce(chromaFixed, artifact)
+            val denoised = artifactReduce(chromaFixed, artifact * if (faceFound) 0.5f else 1f)
             onProgress(65, "保守亮度与光晕护栏")
-            val safeSharpen = if (faceProtect && containsFace(denoised)) sharpen * 0.55f else sharpen
-            var sharpened = conservativeSharpen(denoised, safeSharpen / 100f, denoise / 100f, detail / 100f)
+            val safeSharpen = if (faceFound) sharpen * 0.55f else sharpen
+            val safeDenoise = if (faceFound) denoise * 0.6f else denoise
+            var sharpened = conservativeSharpen(denoised, safeSharpen / 100f, safeDenoise / 100f, detail / 100f)
             if (grain > 0f) sharpened = addGrain(sharpened, grain)
             if (sharpened.width != targetW || sharpened.height != targetH) {
                 val resized = Bitmap.createScaledBitmap(sharpened, targetW, targetH, true)

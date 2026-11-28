@@ -302,7 +302,7 @@ fun ChengXiangScreen() {
         SliderRow("压缩还原", artifact, 0f, 100f) { artifact = it }
         SliderRow("胶片颗粒", grain, 0f, 100f) { grain = it }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("人脸保护（仅降低锐化，不磨皮）", color = Ivory, fontSize = 12.sp)
+            Text("人脸保护（检测到脸时降低降噪/锐化，不磨皮）", color = Ivory, fontSize = 12.sp)
             Spacer(Modifier.weight(1f))
             Switch(checked = faceProtect, onCheckedChange = { faceProtect = it })
         }
