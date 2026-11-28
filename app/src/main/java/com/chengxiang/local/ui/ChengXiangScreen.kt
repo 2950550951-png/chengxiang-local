@@ -240,7 +240,9 @@ fun ChengXiangScreen() {
                             val file = VideoProcessor(context).process(video!!,
                                 java.io.File(context.cacheDir, "cx_video_${System.currentTimeMillis()}.mp4"),
                                 mode, cModel, scale, stabilize = stabilize, temporal = temporal,
-                                grain = grain.toInt(), focusFix = focusFix, quality = quality) { p, s ->
+                                grain = grain.toInt(), focusFix = focusFix, quality = quality,
+                                denoise = denoise.toInt(), artifact = artifact.toInt(),
+                                detail = detail.toInt(), sharpen = sharpen.toInt()) { p, s ->
                                 progress = p; status = s
                             }
                             output = file

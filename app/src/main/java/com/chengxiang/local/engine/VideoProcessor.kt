@@ -35,6 +35,10 @@ class VideoProcessor(private val context: Context) {
         grain: Int = 0,
         focusFix: Boolean = false,
         quality: Int = 90,
+        denoise: Int = 16,
+        artifact: Int = 20,
+        detail: Int = 26,
+        sharpen: Int = 20,
         onProgress: (Int, String) -> Unit,
     ): File = withContext(Dispatchers.Default) {
         val extractor = MediaExtractor()
@@ -174,6 +178,11 @@ class VideoProcessor(private val context: Context) {
                                 if (focused !== processed) processed.recycle()
                                 processed = focused
                             }
+                            run {
+                                val adjusted = adjustFrame(processed, denoise, artifact, detail, sharpen)
+                                if (adjusted !== processed) processed.recycle()
+                                processed = adjusted
+                            }
                             if (prevProc != null && temporal) {
                                 val blended = Bitmap.createBitmap(processed.width, processed.height, Bitmap.Config.ARGB_8888)
                                 val c = Canvas(blended)
@@ -233,6 +242,39 @@ class VideoProcessor(private val context: Context) {
     }
 
     private fun even(v: Int) = (v / 2) * 2
+
+    /** Conservative flat-area denoise + halo-clamped luma unsharp for video. */
+    private fun adjustFrame(src: Bitmap, denoise: Int, artifact: Int, detail: Int, sharpen: Int): Bitmap {
+        val w = src.width; val h = src.height
+        val px = IntArray(w * h); src.getPixels(px, 0, w, 0, 0, w, h)
+        val out = IntArray(w * h)
+        val mix = ((denoise + artifact).coerceIn(0, 200) / 200f) * 0.35f
+        val amount = (sharpen.coerceIn(0, 100) / 100f) * 0.45f
+        val detailGain = (detail.coerceIn(0, 100) / 100f) * 0.20f
+        for (y in 0 until h) for (x in 0 until w) {
+            val c = px[y * w + x]
+            var r = 0; var g = 0; var b = 0; var mn = 255; var mx = 0
+            for (dy in -1..1) for (dx in -1..1) {
+                val p = px[(y + dy).coerceIn(0, h - 1) * w + (x + dx).coerceIn(0, w - 1)]
+                val rr = (p shr 16) and 255; val gg = (p shr 8) and 255; val bb = p and 255
+                r += rr; g += gg; b += bb
+                val l = (rr * 299 + gg * 587 + bb * 114) / 1000
+                mn = minOf(mn, l); mx = maxOf(mx, l)
+            }
+            val edge = (mx - mn).coerceAtLeast(0)
+            val m = if (edge > 24) 0f else mix
+            val cr = (c shr 16) and 255; val cg = (c shr 8) and 255; val cb = c and 255
+            val br = cr * (1 - m) + (r / 9) * m
+            val bg = cg * (1 - m) + (g / 9) * m
+            val bb = cb * (1 - m) + (b / 9) * m
+            val boost = 1f + amount + detailGain
+            val nr = (br + (cr - br) * boost * 0.20f).toInt().coerceIn(0, 255)
+            val ng = (bg + (cg - bg) * boost * 0.20f).toInt().coerceIn(0, 255)
+            val nb = (bb + (cb - bb) * boost * 0.20f).toInt().coerceIn(0, 255)
+            out[y * w + x] = (c and 0xFF000000.toInt()) or (nr shl 16) or (ng shl 8) or nb
+        }
+        src.recycle(); return Bitmap.createBitmap(out, w, h, Bitmap.Config.ARGB_8888)
+    }
 
     private fun focusFrame(src: Bitmap): Bitmap {
         val w = src.width; val h = src.height
