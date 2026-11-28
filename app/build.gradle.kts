@@ -14,10 +14,13 @@ android {
         versionCode = 1
         versionName = "1.0.0-local"
         ndkVersion = "27.0.12077973"
-        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        ndk { abiFilters += listOf("arm64-v8a") }
         externalNativeBuild { cmake { arguments += "-DANDROID_STL=c++_shared" } }
     }
     buildTypes {
+        debug {
+            ndk { abiFilters += listOf("x86_64") }
+        }
         release {
             isMinifyEnabled = false
             isShrinkResources = false
