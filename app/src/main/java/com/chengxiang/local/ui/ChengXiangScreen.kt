@@ -102,6 +102,7 @@ fun ChengXiangScreen() {
     var temporal by remember { mutableStateOf(true) }
     var preDownscale by remember { mutableStateOf(false) }
     var focusFix by remember { mutableStateOf(false) }
+    var showCWarning by remember { mutableStateOf(false) }
     var quality by remember { mutableIntStateOf(94) }
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
@@ -346,6 +347,19 @@ fun ChengXiangScreen() {
         Spacer(Modifier.height(4.dp))
         Text(status, color = if (running) Amber else Muted, fontSize = 12.sp)
         Spacer(Modifier.height(30.dp))
+    }
+    if (showCWarning) {
+        AlertDialog(
+            onDismissRequest = { showCWarning = false },
+            title = { Text("启用 C 逐帧 NCNN？") },
+            text = { Text("C 模式会逐帧推理：很慢、发热大，2K60 不是实时；建议先用 5–10 秒短片段。A 模式是稳定快速路线。") },
+            confirmButton = {
+                TextButton(onClick = { mode = "C"; showCWarning = false }) { Text("仍要用 C") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCWarning = false }) { Text("改用 A") }
+            }
+        )
     }
 }
 
