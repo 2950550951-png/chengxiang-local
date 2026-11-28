@@ -57,13 +57,13 @@ fun ChengXiangScreen() {
     var downloading by remember { mutableStateOf(false) }
     var downloadPct by remember { mutableIntStateOf(0) }
     var modelTick by remember { mutableIntStateOf(0) }
-    val cModel = remember(scale, mode, modelTick) {
-        if (mode == "C") ModelRepository.findModel(context, scale, true) else null
-    }
     var progress by remember { mutableIntStateOf(0) }
     var status by remember { mutableStateOf("从相册选择照片开始") }
     var model by remember { mutableStateOf("衡 · 通用") }
     var scale by remember { mutableIntStateOf(2) }
+    val cModel = remember(scale, mode, modelTick) {
+        if (mode == "C") ModelRepository.findModel(context, scale, true) else null
+    }
     var sharpen by remember { mutableFloatStateOf(20f) }
     var denoise by remember { mutableFloatStateOf(16f) }
     var detail by remember { mutableFloatStateOf(26f) }
