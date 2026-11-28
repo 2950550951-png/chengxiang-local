@@ -53,11 +53,11 @@ class LocalEngine(private val context: Context) {
         for (y in 0 until h) {
             for (x in 0 until w) {
                 val i = y * w + x
-                val c = pixels[i]
+                val c: Int = pixels[i]
                 val r = (c shr 16) and 255
                 val g = (c shr 8) and 255
                 val b = c and 255
-                val y0 = (0.299 * r + 0.587 * g + 0.114 * b) / 255f
+                val y0 = (0.299f * r + 0.587f * g + 0.114f * b) / 255f
                 var localMin = 1f
                 var localMax = 0f
                 var blur = 0f
@@ -66,8 +66,8 @@ class LocalEngine(private val context: Context) {
                     val yy = (y + dy).coerceIn(0, h - 1)
                     val xx = (x + dx).coerceIn(0, w - 1)
                     val p = pixels[yy * w + xx]
-                    val yyLuma = (0.299 * ((p shr 16) and 255) + 0.587 * ((p shr 8) and 255) +
-                        0.114 * (p and 255)) / 255f
+                    val yyLuma = (0.299f * ((p shr 16) and 255) + 0.587f * ((p shr 8) and 255) +
+                        0.114f * (p and 255)) / 255f
                     localMin = minOf(localMin, yyLuma)
                     localMax = maxOf(localMax, yyLuma)
                     blur += yyLuma
