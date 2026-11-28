@@ -243,17 +243,22 @@ fun ChengXiangScreen() {
                                 "CX_${System.currentTimeMillis()}.mp4", "video/mp4")
                             status = "视频已导出到相册 Movies/澄像"
                         } else {
-                            val file = engine.enhance(imageUri!!, scale, sharpen, denoise, detail, "jpg", 94,
-                                mode = mode, ncnnModel = cModel) { p, s -> progress = p; status = s }
+                            val file = engine.enhance(imageUri!!, scale, sharpen, denoise, detail, format, quality,
+                                mode = mode, ncnnModel = cModel, chroma = chroma, artifact = artifact,
+                                grain = grain, faceProtect = faceProtect, preDownscale = preDownscale) { p, s ->
+                                progress = p; status = s
+                            }
                             output = file
+                            val mime = when (format) { "png" -> "image/png"; "webp" -> "image/webp"; else -> "image/jpeg" }
                             outputUri = MediaExporter.export(context, file,
-                                "CX_${System.currentTimeMillis()}.jpg", "image/jpeg")
+                                "CX_${System.currentTimeMillis()}.$format", mime)
                             status = "已导出到相册 Pictures/澄像"
                         }
                     }.onFailure { status = it.message ?: "处理失败" }
                     running = false
                 }
-            }, modifier = Modifier.weight(1f), enabled = uri != null && !running,
+            }, modifier = Modifier.weight(1f),
+                enabled = (if (mediaType == "image") uri != null else videoUri != null) && !running,
                 colors = ButtonDefaults.buttonColors(containerColor = Amber)) {
                 Icon(Icons.Rounded.AutoAwesome, null, tint = Ink); Spacer(Modifier.width(6.dp))
                 Text(if (running) "$progress%" else "开始修复", color = Ink)
@@ -263,7 +268,8 @@ fun ChengXiangScreen() {
             Spacer(Modifier.height(8.dp))
             TextButton(onClick = {
                 val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                    type = "image/jpeg"; putExtra(android.content.Intent.EXTRA_STREAM, outputUri)
+                    type = if (mediaType == "video") "video/mp4" else "image/jpeg"
+                    putExtra(android.content.Intent.EXTRA_STREAM, outputUri)
                     addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
                 context.startActivity(android.content.Intent.createChooser(intent, "分享澄像作品"))
