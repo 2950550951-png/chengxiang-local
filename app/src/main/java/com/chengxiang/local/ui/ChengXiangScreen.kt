@@ -20,6 +20,7 @@ import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material3.*
+import androidx.compose.material3.Switch
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -95,6 +96,9 @@ fun ChengXiangScreen() {
     var format by remember { mutableStateOf("jpg") }
     var chroma by remember { mutableFloatStateOf(15f) }
     var artifact by remember { mutableFloatStateOf(20f) }
+    var grain by remember { mutableFloatStateOf(0f) }
+    var faceProtect by remember { mutableStateOf(true) }
+    var stabilize by remember { mutableStateOf(true) }
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { picked -> if (picked != null) { uri = picked; output = null; outputUri = null; status = "已从相册导入" } }
@@ -226,7 +230,7 @@ fun ChengXiangScreen() {
                         if (mediaType == "video") {
                             val file = VideoProcessor(context).process(video!!,
                                 java.io.File(context.cacheDir, "cx_video_${System.currentTimeMillis()}.mp4"),
-                                mode, cModel, scale, stabilize = true) { p, s -> progress = p; status = s }
+                                mode, cModel, scale, stabilize = stabilize) { p, s -> progress = p; status = s }
                             output = file
                             outputUri = MediaExporter.export(context, file,
                                 "CX_${System.currentTimeMillis()}.mp4", "video/mp4")
@@ -292,6 +296,17 @@ fun ChengXiangScreen() {
         SliderRow("细节恢复", detail, 0f, 100f) { detail = it }
         SliderRow("色彩降噪", chroma, 0f, 100f) { chroma = it }
         SliderRow("压缩还原", artifact, 0f, 100f) { artifact = it }
+        SliderRow("胶片颗粒", grain, 0f, 100f) { grain = it }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("人脸保护（仅降低锐化，不磨皮）", color = Ivory, fontSize = 12.sp)
+            Spacer(Modifier.weight(1f))
+            Switch(checked = faceProtect, onCheckedChange = { faceProtect = it })
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("视频防抖 + 帧间混合", color = Ivory, fontSize = 12.sp)
+            Spacer(Modifier.weight(1f))
+            Switch(checked = stabilize, onCheckedChange = { stabilize = it })
+        }
         Spacer(Modifier.height(8.dp))
         Text("防崩坏：不做生成式人脸、不自动调色；锐化受局部极值夹紧。C 模式人脸特写建议切 A。",
             color = Muted, fontSize = 10.sp)

@@ -20,7 +20,8 @@ class LocalEngine(private val context: Context) {
     suspend fun enhance(uri: Uri, scale: Int, sharpen: Float, denoise: Float, detail: Float,
                         format: String, quality: Int, mode: String = "A",
                         ncnnModel: NcnnModel? = null, chroma: Float = 15f,
-                        artifact: Float = 20f,
+                        artifact: Float = 20f, grain: Float = 0f,
+                        faceProtect: Boolean = true,
                         onProgress: (Int, String) -> Unit): File =
         withContext(Dispatchers.Default) {
             onProgress(5, "解码原片")
@@ -47,7 +48,9 @@ class LocalEngine(private val context: Context) {
             onProgress(55, "边缘感知降噪与压缩块抑制")
             val denoised = artifactReduce(chromaFixed, artifact)
             onProgress(65, "保守亮度与光晕护栏")
-            val sharpened = conservativeSharpen(denoised, sharpen / 100f, denoise / 100f, detail / 100f)
+            val safeSharpen = if (faceProtect && containsFace(denoised)) sharpen * 0.55f else sharpen
+            var sharpened = conservativeSharpen(denoised, safeSharpen / 100f, denoise / 100f, detail / 100f)
+            if (grain > 0f) sharpened = addGrain(sharpened, grain)
             onProgress(80, "编码输出")
             val ext = if (format == "png") "png" else if (format == "webp") "webp" else "jpg"
             val out = File(context.cacheDir, "cx_${System.currentTimeMillis()}.$ext")
@@ -84,6 +87,39 @@ class LocalEngine(private val context: Context) {
         return Bitmap.createBitmap(out, w, h, Bitmap.Config.ARGB_8888)
     }
 
+
+
+    @Suppress("DEPRECATION")
+    private fun containsFace(src: Bitmap): Boolean {
+        return try {
+            val small = if (src.width > 512) Bitmap.createScaledBitmap(src,
+                (src.width * 512 / src.height).coerceAtLeast(1), 512, true) else src
+            val rgb = small.copy(Bitmap.Config.RGB_565, false)
+            val detector = android.media.FaceDetector(rgb.width, rgb.height, 4)
+            val faces = arrayOfNulls<android.media.FaceDetector.Face>(4)
+            val found = detector.findFaces(rgb, faces) > 0
+            if (small !== src) small.recycle()
+            rgb.recycle()
+            found
+        } catch (_: Exception) { false }
+    }
+
+    private fun addGrain(src: Bitmap, amount: Float): Bitmap {
+        if (amount <= 0f) return src
+        val w = src.width; val h = src.height
+        val px = IntArray(w * h); src.getPixels(px, 0, w, 0, 0, w, h)
+        val rnd = java.util.Random(42L)
+        val amp = (amount.coerceIn(0f, 100f) / 100f) * 12f
+        for (i in px.indices) {
+            val c = px[i]; val n = ((rnd.nextFloat() - 0.5f) * amp).toInt()
+            val r = (((c shr 16) and 255) + n).coerceIn(0, 255)
+            val g = (((c shr 8) and 255) + n).coerceIn(0, 255)
+            val b = ((c and 255) + n).coerceIn(0, 255)
+            px[i] = (c and 0xFF000000.toInt()) or (r shl 16) or (g shl 8) or b
+        }
+        src.recycle()
+        return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
+    }
 
     /** Chroma-only 3x3 smoothing; luma and hue are preserved. */
     private fun chromaDenoise(src: Bitmap, strength: Float): Bitmap {
