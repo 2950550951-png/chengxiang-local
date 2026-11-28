@@ -223,8 +223,12 @@ fun ChengXiangScreen() {
             Button(onClick = {
                 val imageUri = uri
                 val video = videoUri
-                if (mediaType == "image" && imageUri == null) return@Button
-                if (mediaType == "video" && video == null) return@Button
+                if (mediaType == "image" && imageUri == null) {
+                    status = "请先从相册导入图片"; return@Button
+                }
+                if (mediaType == "video" && video == null) {
+                    status = "请先从相册导入视频"; return@Button
+                }
                 if (mode == "C" && cModel == null) {
                     status = "C 模式需要先下载模型包"; return@Button
                 }
@@ -258,7 +262,7 @@ fun ChengXiangScreen() {
                     running = false
                 }
             }, modifier = Modifier.weight(1f),
-                enabled = (if (mediaType == "image") uri != null else videoUri != null) && !running,
+                enabled = !running,
                 colors = ButtonDefaults.buttonColors(containerColor = Amber)) {
                 Icon(Icons.Rounded.AutoAwesome, null, tint = Ink); Spacer(Modifier.width(6.dp))
                 Text(if (running) "$progress%" else "开始修复", color = Ink)
