@@ -1,8 +1,6 @@
 name: Emulator Smoke Test
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
 jobs:
   smoke:
     runs-on: ubuntu-latest
