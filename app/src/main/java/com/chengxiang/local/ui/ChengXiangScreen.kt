@@ -1,0 +1,200 @@
+package com.chengxiang.local.ui
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.chengxiang.local.data.MediaExporter
+import com.chengxiang.local.engine.LocalEngine
+import kotlinx.coroutines.launch
+import java.io.File
+
+private val Amber = Color(0xFFE5B574)
+private val Ink = Color(0xFF080B0F)
+private val Surface = Color(0xFF11171F)
+private val Ivory = Color(0xFFF2EDE3)
+private val Muted = Color(0xFF8A929D)
+
+@Composable
+fun ChengXiangScreen() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val engine = remember { LocalEngine(context) }
+    var mediaType by remember { mutableStateOf("image") }
+    var mode by remember { mutableStateOf("A") }
+    var uri by remember { mutableStateOf<Uri?>(null) }
+    var output by remember { mutableStateOf<File?>(null) }
+    var outputUri by remember { mutableStateOf<Uri?>(null) }
+    var running by remember { mutableStateOf(false) }
+    var progress by remember { mutableIntStateOf(0) }
+    var status by remember { mutableStateOf("从相册选择照片开始") }
+    var model by remember { mutableStateOf("衡 · 通用") }
+    var scale by remember { mutableIntStateOf(2) }
+    var sharpen by remember { mutableFloatStateOf(20f) }
+    var denoise by remember { mutableFloatStateOf(16f) }
+    var detail by remember { mutableFloatStateOf(26f) }
+    val picker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { picked -> if (picked != null) { uri = picked; output = null; outputUri = null; status = "已从相册导入" } }
+
+    Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding()
+        .verticalScroll(rememberScrollState()).padding(16.dp)) {
+        Text("澄像", color = Ivory, fontFamily = FontFamily.Serif, fontSize = 30.sp, letterSpacing = 4.sp)
+        Text("CHENGXIANG · ON-DEVICE NCNN", color = Amber, fontSize = 9.sp, letterSpacing = 2.sp)
+        Spacer(Modifier.height(14.dp))
+        Row(Modifier.clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = .05f)).padding(3.dp)) {
+            listOf("image" to "图片", "video" to "视频").forEach { (v, label) ->
+                Text(label, color = if (mediaType == v) Ink else Muted,
+                    modifier = Modifier.clip(RoundedCornerShape(7.dp))
+                        .background(if (mediaType == v) Amber else Color.Transparent)
+                        .clickable { mediaType = v }.padding(horizontal = 18.dp, vertical = 7.dp))
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("A" to "稳定模式", "C" to "逐帧 NCNN").forEach { (v, label) ->
+                Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
+                    .background(if (mode == v) Amber.copy(alpha = .12f) else Color.White.copy(alpha = .03f))
+                    .border(1.dp, if (mode == v) Amber.copy(alpha = .5f) else Color.White.copy(alpha = .08f),
+                        RoundedCornerShape(12.dp)).clickable { mode = v }.padding(12.dp)) {
+                    Text(label, color = if (mode == v) Amber else Ivory, fontWeight = FontWeight.SemiBold)
+                    Text(if (v == "A") "硬件编码 · 稳定/快" else "画质优先 · 慢/发热", color = Muted, fontSize = 10.sp)
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(if (mode == "C") "C 模式警告：逐帧 AI 处理慢、发热大，2K60 目标不保证实时；建议短片段。"
+            else "A 模式：本地防抖/时序处理，适合长视频。不自动切换，完全由你手动选择。",
+            color = if (mode == "C") Color(0xFFE18374) else Muted, fontSize = 11.sp)
+        Spacer(Modifier.height(14.dp))
+        Box(Modifier.fillMaxWidth().height(300.dp).clip(RoundedCornerShape(18.dp))
+            .background(Color(0xFF0C1117)).border(1.dp, Color.White.copy(alpha = .08f), RoundedCornerShape(18.dp)),
+            contentAlignment = Alignment.Center) {
+            if (mediaType == "video") {
+                Text("本地视频模块构建中\nA/C 引擎共用同一任务面板", color = Muted)
+            } else if (uri == null) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("只从系统相册导入", color = Ivory, fontSize = 20.sp)
+                    Spacer(Modifier.height(6.dp))
+                    Text("不申请全盘权限，不读取文件管理器", color = Muted, fontSize = 12.sp)
+                    Spacer(Modifier.height(14.dp))
+                    Button(onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                        colors = ButtonDefaults.buttonColors(containerColor = Amber)) {
+                        Icon(Icons.Outlined.Add, null, tint = Ink); Spacer(Modifier.width(6.dp)); Text("导入照片", color = Ink)
+                    }
+                }
+            } else {
+                Row(Modifier.fillMaxSize()) {
+                    AsyncImage(model = uri, contentDescription = "原片", modifier = Modifier.weight(1f).fillMaxHeight(),
+                        contentScale = ContentScale.Fit)
+                    if (output != null) AsyncImage(model = output, contentDescription = "结果",
+                        modifier = Modifier.weight(1f).fillMaxHeight(), contentScale = ContentScale.Fit)
+                }
+                Text(if (output == null) "原片" else "原片 / 结果", color = Ivory.copy(alpha = .7f),
+                    modifier = Modifier.align(Alignment.TopCenter).padding(8.dp), fontSize = 10.sp)
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Surface)) {
+                Icon(Icons.Outlined.FolderOpen, null, tint = Ivory); Spacer(Modifier.width(6.dp))
+                Text("从相册导入", color = Ivory)
+            }
+            Button(onClick = {
+                val u = uri ?: return@Button
+                if (mediaType != "image") { status = "视频模块尚未接入本次构建"; return@Button }
+                running = true; output = null; outputUri = null
+                scope.launch {
+                    runCatching {
+                        val file = engine.enhance(u, scale, sharpen, denoise, detail, "jpg", 94) { p, s ->
+                            progress = p; status = s
+                        }
+                        output = file
+                        outputUri = MediaExporter.export(context, file,
+                            "CX_${System.currentTimeMillis()}.jpg", "image/jpeg")
+                        status = "已导出到相册 Pictures/澄像"
+                    }.onFailure { status = it.message ?: "处理失败" }
+                    running = false
+                }
+            }, modifier = Modifier.weight(1f), enabled = uri != null && !running,
+                colors = ButtonDefaults.buttonColors(containerColor = Amber)) {
+                Icon(Icons.Rounded.AutoAwesome, null, tint = Ink); Spacer(Modifier.width(6.dp))
+                Text(if (running) "$progress%" else "开始修复", color = Ink)
+            }
+        }
+        if (outputUri != null) {
+            Spacer(Modifier.height(8.dp))
+            TextButton(onClick = {
+                val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                    type = "image/jpeg"; putExtra(android.content.Intent.EXTRA_STREAM, outputUri)
+                    addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                context.startActivity(android.content.Intent.createChooser(intent, "分享澄像作品"))
+            }) { Icon(Icons.Outlined.Share, null, tint = Amber); Text("分享结果", color = Amber) }
+        }
+        Spacer(Modifier.height(14.dp))
+        Text("模型", color = Amber, fontSize = 10.sp, letterSpacing = 2.sp)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("衡 · 通用", "真 · 保真", "微 · 低清", "绘 · 线条", "颜 · 人脸").forEach { m ->
+                Text(m, color = if (model == m) Ink else Muted,
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                        .background(if (model == m) Amber else Surface)
+                        .clickable { model = m }.padding(horizontal = 12.dp, vertical = 8.dp))
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(1, 2, 3, 4).forEach { s ->
+                Text("${s}×", color = if (scale == s) Ink else Muted,
+                    modifier = Modifier.clip(CircleShape).background(if (scale == s) Amber else Surface)
+                        .clickable { scale = s }.padding(horizontal = 13.dp, vertical = 7.dp))
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        SliderRow("锐化", sharpen, 0f, 100f) { sharpen = it }
+        SliderRow("亮度降噪", denoise, 0f, 100f) { denoise = it }
+        SliderRow("细节恢复", detail, 0f, 100f) { detail = it }
+        Spacer(Modifier.height(8.dp))
+        Text(status, color = if (running) Amber else Muted, fontSize = 12.sp)
+        Spacer(Modifier.height(30.dp))
+    }
+}
+
+@Composable
+private fun SliderRow(label: String, value: Float, min: Float, max: Float, onChange: (Float) -> Unit) {
+    Column(Modifier.padding(vertical = 4.dp)) {
+        Row { Text(label, color = Ivory, fontSize = 13.sp); Spacer(Modifier.weight(1f))
+            Text("${value.toInt()}", color = Amber, fontFamily = FontFamily.Monospace, fontSize = 12.sp) }
+        Slider(value = value, onValueChange = onChange, valueRange = min..max,
+            colors = SliderDefaults.colors(thumbColor = Amber, activeTrackColor = Amber,
+                inactiveTrackColor = Color.White.copy(alpha = .1f)))
+    }
+}
