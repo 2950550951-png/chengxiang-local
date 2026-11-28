@@ -41,10 +41,13 @@ object ModelRepository {
         val zipFile = File(context.cacheDir, "realcugan-models.zip")
         if (zipFile.exists()) zipFile.delete()
         onProgress(0, 0L, 0L)
+        var downloaded = 0L
+        var totalSize = 0L
         client.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) error("模型下载失败 HTTP ${resp.code}")
             val body = resp.body ?: error("模型包响应为空")
             val total = body.contentLength()
+            totalSize = total
             val expected = if (total > 0) total else 48L * 1024 * 1024
             var read = 0L
             var lastPct = -1
@@ -63,8 +66,9 @@ object ModelRepository {
             }
             if (read < 1024) error("模型包下载不足，请重试")
             if (total > 0 && read < total) error("模型包下载不完整：$read/$total")
+            downloaded = read
         }
-        onProgress(82, read, if (total > 0) total else expected)
+        onProgress(82, downloaded, totalSize)
         var params = 0
         ZipInputStream(java.io.BufferedInputStream(zipFile.inputStream())).use { zip ->
             while (true) {
@@ -79,7 +83,7 @@ object ModelRepository {
             }
         }
         zipFile.delete()
-        onProgress(100, read, if (total > 0) total else expected)
+        onProgress(100, downloaded, totalSize)
         params
     }
 
