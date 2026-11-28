@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.chengxiang.local.data.MediaExporter
+import com.chengxiang.local.data.ModelRepository
 import com.chengxiang.local.engine.LocalEngine
 import kotlinx.coroutines.launch
 import java.io.File
@@ -53,6 +54,12 @@ fun ChengXiangScreen() {
     var output by remember { mutableStateOf<File?>(null) }
     var outputUri by remember { mutableStateOf<Uri?>(null) }
     var running by remember { mutableStateOf(false) }
+    var downloading by remember { mutableStateOf(false) }
+    var downloadPct by remember { mutableIntStateOf(0) }
+    var modelTick by remember { mutableIntStateOf(0) }
+    val model = remember(scale, mode, modelTick) {
+        if (mode == "C") ModelRepository.findModel(context, scale, true) else null
+    }
     var progress by remember { mutableIntStateOf(0) }
     var status by remember { mutableStateOf("从相册选择照片开始") }
     var model by remember { mutableStateOf("衡 · 通用") }
@@ -87,6 +94,29 @@ fun ChengXiangScreen() {
                     Text(label, color = if (mode == v) Amber else Ivory, fontWeight = FontWeight.SemiBold)
                     Text(if (v == "A") "硬件编码 · 稳定/快" else "画质优先 · 慢/发热", color = Muted, fontSize = 10.sp)
                 }
+            }
+        }
+        if (mode == "C") {
+            Spacer(Modifier.height(8.dp))
+            Button(onClick = {
+                if (downloading) return@Button
+                downloading = true; downloadPct = 0
+                scope.launch {
+                    runCatching {
+                        ModelRepository.download(context) { p -> downloadPct = p }
+                        modelTick++
+                        status = "C 模型已下载"
+                    }.onFailure { status = "模型下载失败：${it.message}" }
+                    downloading = false
+                }
+            }, enabled = !downloading, colors = ButtonDefaults.buttonColors(containerColor = Surface)) {
+                Text(
+                    when {
+                        downloading -> "下载模型 $downloadPct%"
+                        model != null -> "C 模型就绪 · ${model.name}"
+                        else -> "下载 C 模型包（约46MB）"
+                    }, color = if (model != null) Amber else Ivory
+                )
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -131,10 +161,14 @@ fun ChengXiangScreen() {
             Button(onClick = {
                 val u = uri ?: return@Button
                 if (mediaType != "image") { status = "视频模块尚未接入本次构建"; return@Button }
+                if (mode == "C" && model == null) {
+                    status = "C 模式需要先下载模型包"; return@Button
+                }
                 running = true; output = null; outputUri = null
                 scope.launch {
                     runCatching {
-                        val file = engine.enhance(u, scale, sharpen, denoise, detail, "jpg", 94) { p, s ->
+                        val file = engine.enhance(u, scale, sharpen, denoise, detail, "jpg", 94,
+                            mode = mode, ncnnModel = model) { p, s ->
                             progress = p; status = s
                         }
                         output = file

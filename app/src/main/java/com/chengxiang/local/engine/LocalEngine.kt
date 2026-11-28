@@ -18,17 +18,31 @@ import java.io.File
  */
 class LocalEngine(private val context: Context) {
     suspend fun enhance(uri: Uri, scale: Int, sharpen: Float, denoise: Float, detail: Float,
-                        format: String, quality: Int, onProgress: (Int, String) -> Unit): File =
+                        format: String, quality: Int, mode: String = "A",
+                        ncnnModel: NcnnModel? = null,
+                        onProgress: (Int, String) -> Unit): File =
         withContext(Dispatchers.Default) {
             onProgress(5, "解码原片")
             val src = context.contentResolver.openInputStream(uri)?.use(BitmapFactory::decodeStream)
                 ?: error("无法读取图片")
-            val targetW = src.width * scale
-            val targetH = src.height * scale
-            onProgress(25, "分块纹理处理")
-            val scaled = Bitmap.createScaledBitmap(src, targetW, targetH, true)
-            onProgress(55, "保守亮度锐化")
-            val sharpened = conservativeSharpen(scaled, sharpen / 100f, denoise / 100f, detail / 100f)
+            var working = src
+            if (mode == "C" && ncnnModel != null) {
+                onProgress(18, "NCNN Vulkan 分块推理")
+                val engine = NcnnEngine()
+                val ok = engine.open(ncnnModel, gpu = true, threads = 4)
+                if (ok) {
+                    val up = engine.upscale(src, scale, tile = 256)
+                    if (up != null) { working = up; if (up !== src) src.recycle() }
+                }
+                engine.close()
+                if (working === src) onProgress(30, "NCNN 不可用，回退本地基线")
+            } else {
+                onProgress(25, "本地基线缩放")
+                working = Bitmap.createScaledBitmap(src, src.width * scale, src.height * scale, true)
+                src.recycle()
+            }
+            onProgress(65, "保守亮度与光晕护栏")
+            val sharpened = conservativeSharpen(working, sharpen / 100f, denoise / 100f, detail / 100f)
             onProgress(80, "编码输出")
             val ext = if (format == "png") "png" else if (format == "webp") "webp" else "jpg"
             val out = File(context.cacheDir, "cx_${System.currentTimeMillis()}.$ext")
