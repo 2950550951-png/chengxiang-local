@@ -19,7 +19,8 @@ import java.io.File
 class LocalEngine(private val context: Context) {
     suspend fun enhance(uri: Uri, scale: Int, sharpen: Float, denoise: Float, detail: Float,
                         format: String, quality: Int, mode: String = "A",
-                        ncnnModel: NcnnModel? = null,
+                        ncnnModel: NcnnModel? = null, chroma: Float = 15f,
+                        artifact: Float = 20f,
                         onProgress: (Int, String) -> Unit): File =
         withContext(Dispatchers.Default) {
             onProgress(5, "解码原片")
@@ -41,8 +42,10 @@ class LocalEngine(private val context: Context) {
                 working = Bitmap.createScaledBitmap(src, src.width * scale, src.height * scale, true)
                 src.recycle()
             }
-            onProgress(55, "边缘感知降噪")
-            val denoised = denoiseBitmap(working, denoise)
+            onProgress(45, "色彩杂色抑制")
+            val chromaFixed = chromaDenoise(working, chroma)
+            onProgress(55, "边缘感知降噪与压缩块抑制")
+            val denoised = artifactReduce(chromaFixed, artifact)
             onProgress(65, "保守亮度与光晕护栏")
             val sharpened = conservativeSharpen(denoised, sharpen / 100f, denoise / 100f, detail / 100f)
             onProgress(80, "编码输出")
@@ -79,6 +82,63 @@ class LocalEngine(private val context: Context) {
         }
         src.recycle()
         return Bitmap.createBitmap(out, w, h, Bitmap.Config.ARGB_8888)
+    }
+
+
+    /** Chroma-only 3x3 smoothing; luma and hue are preserved. */
+    private fun chromaDenoise(src: Bitmap, strength: Float): Bitmap {
+        if (strength <= 0f) return src
+        val w = src.width; val h = src.height
+        val pixels = IntArray(w * h); src.getPixels(pixels, 0, w, 0, 0, w, h)
+        val out = IntArray(w * h)
+        val mix = (strength.coerceIn(0f, 100f) / 100f) * 0.6f
+        for (y in 0 until h) for (x in 0 until w) {
+            var cb = 0f; var cr = 0f; var n = 0
+            for (dy in -1..1) for (dx in -1..1) {
+                val c = pixels[(y + dy).coerceIn(0, h - 1) * w + (x + dx).coerceIn(0, w - 1)]
+                val r = (c shr 16) and 255; val g = (c shr 8) and 255; val b = c and 255
+                val yy = 0.299f * r + 0.587f * g + 0.114f * b
+                cb += (b - yy) * 0.564f + 0.5f; cr += (r - yy) * 0.713f + 0.5f; n++
+            }
+            val c = pixels[y * w + x]
+            val r = (c shr 16) and 255; val g = (c shr 8) and 255; val b = c and 255
+            val yy = 0.299f * r + 0.587f * g + 0.114f * b
+            val cbo = ((b - yy) * 0.564f + 0.5f) * (1 - mix) + (cb / n) * mix
+            val cro = ((r - yy) * 0.713f + 0.5f) * (1 - mix) + (cr / n) * mix
+            val rr = (yy + 1.403f * (cro - 0.5f)).toInt().coerceIn(0, 255)
+            val gg = (yy - 0.344f * (cbo - 0.5f) - 0.714f * (cro - 0.5f)).toInt().coerceIn(0, 255)
+            val bb = (yy + 1.773f * (cbo - 0.5f)).toInt().coerceIn(0, 255)
+            out[y * w + x] = (0xFF shl 24) or (rr shl 16) or (gg shl 8) or bb
+        }
+        src.recycle(); return Bitmap.createBitmap(out, w, h, Bitmap.Config.ARGB_8888)
+    }
+
+    /** Flat-area deblocking only; real edges are never median-smoothed. */
+    private fun artifactReduce(src: Bitmap, strength: Float): Bitmap {
+        if (strength <= 0f) return src
+        val w = src.width; val h = src.height
+        val pixels = IntArray(w * h); src.getPixels(pixels, 0, w, 0, 0, w, h)
+        val out = IntArray(w * h)
+        val mix = (strength.coerceIn(0f, 100f) / 100f) * 0.5f
+        for (y in 0 until h) for (x in 0 until w) {
+            var r = 0; var g = 0; var b = 0; var mn = 255; var mx = 0
+            for (dy in -1..1) for (dx in -1..1) {
+                val c = pixels[(y + dy).coerceIn(0, h - 1) * w + (x + dx).coerceIn(0, w - 1)]
+                val rr = (c shr 16) and 255; val gg = (c shr 8) and 255; val bb = c and 255
+                r += rr; g += gg; b += bb
+                val l = (rr * 299 + gg * 587 + bb * 114) / 1000
+                mn = minOf(mn, l); mx = maxOf(mx, l)
+            }
+            val c = pixels[y * w + x]
+            val cr = (c shr 16) and 255; val cg = (c shr 8) and 255; val cb = c and 255
+            val edge = (mx - mn) > 22
+            val m = if (edge) 0f else mix
+            out[y * w + x] = (0xFF shl 24) or
+                (((cr * (1 - m) + (r / 9) * m).toInt()) shl 16) or
+                (((cg * (1 - m) + (g / 9) * m).toInt()) shl 8) or
+                ((cb * (1 - m) + (b / 9) * m).toInt())
+        }
+        src.recycle(); return Bitmap.createBitmap(out, w, h, Bitmap.Config.ARGB_8888)
     }
 
     /** Luma-only unsharp with a local clamp to suppress halos. */

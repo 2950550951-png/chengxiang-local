@@ -93,6 +93,8 @@ fun ChengXiangScreen() {
     var denoise by remember { mutableFloatStateOf(16f) }
     var detail by remember { mutableFloatStateOf(26f) }
     var format by remember { mutableStateOf("jpg") }
+    var chroma by remember { mutableFloatStateOf(15f) }
+    var artifact by remember { mutableFloatStateOf(20f) }
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { picked -> if (picked != null) { uri = picked; output = null; outputUri = null; status = "已从相册导入" } }
@@ -288,6 +290,8 @@ fun ChengXiangScreen() {
         SliderRow("锐化", sharpen, 0f, 100f) { sharpen = it }
         SliderRow("亮度降噪", denoise, 0f, 100f) { denoise = it }
         SliderRow("细节恢复", detail, 0f, 100f) { detail = it }
+        SliderRow("色彩降噪", chroma, 0f, 100f) { chroma = it }
+        SliderRow("压缩还原", artifact, 0f, 100f) { artifact = it }
         Spacer(Modifier.height(8.dp))
         Text("防崩坏：不做生成式人脸、不自动调色；锐化受局部极值夹紧。C 模式人脸特写建议切 A。",
             color = Muted, fontSize = 10.sp)
