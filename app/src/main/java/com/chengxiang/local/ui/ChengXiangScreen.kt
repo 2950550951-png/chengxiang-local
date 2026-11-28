@@ -173,8 +173,6 @@ fun ChengXiangScreen() {
                                 val scope = this
                                 clipRect(right = size.width * split) { scope.drawContent() }
                             }, contentScale = ContentScale.Fit)
-                        Box(Modifier.fillMaxHeight().width(1.dp).offset(x = maxWidth * split - 0.5.dp)
-                            .background(Amber))
                     }
                     Row(Modifier.align(Alignment.TopCenter).padding(8.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
