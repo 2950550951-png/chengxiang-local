@@ -9,6 +9,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -23,6 +24,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -53,6 +57,7 @@ fun ChengXiangScreen() {
     var mode by remember { mutableStateOf("A") }
     var uri by remember { mutableStateOf<Uri?>(null) }
     var videoUri by remember { mutableStateOf<Uri?>(null) }
+    var split by remember { mutableFloatStateOf(0.5f) }
     var output by remember { mutableStateOf<File?>(null) }
     var outputUri by remember { mutableStateOf<Uri?>(null) }
     var running by remember { mutableStateOf(false) }
@@ -155,14 +160,28 @@ fun ChengXiangScreen() {
                     }
                 }
             } else {
-                Row(Modifier.fillMaxSize()) {
-                    AsyncImage(model = uri, contentDescription = "原片", modifier = Modifier.weight(1f).fillMaxHeight(),
+                Box(Modifier.fillMaxSize().pointerInput(output != null) {
+                    if (output != null) detectHorizontalDragGestures { change, _ ->
+                        split = (change.position.x / size.width).coerceIn(0.03f, 0.97f)
+                    }
+                }) {
+                    AsyncImage(model = uri, contentDescription = "原片", modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Fit)
-                    if (output != null) AsyncImage(model = output, contentDescription = "结果",
-                        modifier = Modifier.weight(1f).fillMaxHeight(), contentScale = ContentScale.Fit)
+                    if (output != null) {
+                        AsyncImage(model = output, contentDescription = "结果",
+                            modifier = Modifier.fillMaxSize().drawWithContent {
+                                val scope = this
+                                clipRect(right = size.width * split) { scope.drawContent() }
+                            }, contentScale = ContentScale.Fit)
+                        Box(Modifier.fillMaxHeight().width(1.dp).offset(x = maxWidth * split - 0.5.dp)
+                            .background(Amber))
+                    }
+                    Row(Modifier.align(Alignment.TopCenter).padding(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("原片", color = Ivory.copy(alpha = .8f), fontSize = 10.sp)
+                        if (output != null) Text("修复", color = Amber, fontSize = 10.sp)
+                    }
                 }
-                Text(if (output == null) "原片" else "原片 / 结果", color = Ivory.copy(alpha = .7f),
-                    modifier = Modifier.align(Alignment.TopCenter).padding(8.dp), fontSize = 10.sp)
             }
         }
         Spacer(Modifier.height(10.dp))
@@ -223,7 +242,7 @@ fun ChengXiangScreen() {
         Spacer(Modifier.height(14.dp))
         Text("模型", color = Amber, fontSize = 10.sp, letterSpacing = 2.sp)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("衡 · 通用", "真 · 保真", "微 · 低清", "绘 · 线条", "颜 · 人脸").forEach { m ->
+            listOf("衡 · 通用", "真 · 保真", "微 · 低清", "复 · 老照片", "绘 · 线条", "文 · 文字", "颜 · 人脸", "净 · 降噪", "解 · 去块", "夜 · 低照").forEach { m ->
                 Text(m, color = if (model == m) Ink else Muted,
                     modifier = Modifier.clip(RoundedCornerShape(8.dp))
                         .background(if (model == m) Amber else Surface)
