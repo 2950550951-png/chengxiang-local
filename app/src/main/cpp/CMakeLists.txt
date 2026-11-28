@@ -14,4 +14,4 @@ find_package(ncnn REQUIRED)
 
 add_library(chengxiang SHARED ncnn_engine.cpp)
 target_include_directories(chengxiang PRIVATE ${CMAKE_SOURCE_DIR})
-target_link_libraries(chengxiang ncnn android jnigraphics)
+target_link_libraries(chengxiang ncnn c++_shared android jnigraphics)
