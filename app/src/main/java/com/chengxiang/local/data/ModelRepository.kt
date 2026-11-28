@@ -38,7 +38,7 @@ object ModelRepository {
             val body = resp.body ?: error("模型包为空")
             val total = body.contentLength()
             var read = 0L
-            ZipInputStream(body.byteStream().buffer()).use { zip ->
+            ZipInputStream(java.io.BufferedInputStream(body.byteStream())).use { zip ->
                 while (true) {
                     val entry = zip.nextEntry ?: break
                     val name = entry.name
