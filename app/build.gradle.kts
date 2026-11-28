@@ -18,7 +18,12 @@ android {
         externalNativeBuild { cmake { arguments += "-DANDROID_STL=c++_shared" } }
     }
     buildTypes {
-        release { isMinifyEnabled = false }
+        release {
+            isMinifyEnabled = false
+            isShrinkResources = false
+            signingConfig = signingConfigs.getByName("debug")
+            ndk { debugSymbolLevel = "NONE" }
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
