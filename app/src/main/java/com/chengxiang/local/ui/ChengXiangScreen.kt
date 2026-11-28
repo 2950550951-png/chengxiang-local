@@ -57,7 +57,7 @@ fun ChengXiangScreen() {
     var downloading by remember { mutableStateOf(false) }
     var downloadPct by remember { mutableIntStateOf(0) }
     var modelTick by remember { mutableIntStateOf(0) }
-    val model = remember(scale, mode, modelTick) {
+    val cModel = remember(scale, mode, modelTick) {
         if (mode == "C") ModelRepository.findModel(context, scale, true) else null
     }
     var progress by remember { mutableIntStateOf(0) }
@@ -113,9 +113,9 @@ fun ChengXiangScreen() {
                 Text(
                     when {
                         downloading -> "下载模型 $downloadPct%"
-                        model != null -> "C 模型就绪 · ${model.name}"
+                        cModel != null -> "C 模型就绪 · ${cModel.name}"
                         else -> "下载 C 模型包（约46MB）"
-                    }, color = if (model != null) Amber else Ivory
+                    }, color = if (cModel != null) Amber else Ivory
                 )
             }
         }
@@ -161,14 +161,14 @@ fun ChengXiangScreen() {
             Button(onClick = {
                 val u = uri ?: return@Button
                 if (mediaType != "image") { status = "视频模块尚未接入本次构建"; return@Button }
-                if (mode == "C" && model == null) {
+                if (mode == "C" && cModel == null) {
                     status = "C 模式需要先下载模型包"; return@Button
                 }
                 running = true; output = null; outputUri = null
                 scope.launch {
                     runCatching {
                         val file = engine.enhance(u, scale, sharpen, denoise, detail, "jpg", 94,
-                            mode = mode, ncnnModel = model) { p, s ->
+                            mode = mode, ncnnModel = cModel) { p, s ->
                             progress = p; status = s
                         }
                         output = file
