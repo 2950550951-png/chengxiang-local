@@ -44,6 +44,7 @@ import com.chengxiang.local.data.MediaExporter
 import com.chengxiang.local.data.ModelCatalog
 import com.chengxiang.local.data.ModelRepository
 import com.chengxiang.local.engine.LocalEngine
+import com.chengxiang.local.engine.NcnnEngine
 import com.chengxiang.local.engine.VideoProcessor
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
@@ -173,7 +174,18 @@ fun ChengXiangScreen() {
                             downloadPct = p; downloadRead = read; downloadTotal = total
                         }
                         modelTick++
-                        status = "C 模型已下载"
+                        val loaded = ModelRepository.findModel(context, model, scale)
+                        if (loaded == null) {
+                            status = "模型下载完成但未找到文件，请重试"
+                        } else {
+                            val testBmp = android.graphics.Bitmap.createBitmap(32, 32, android.graphics.Bitmap.Config.ARGB_8888)
+                            testBmp.eraseColor(android.graphics.Color.GRAY)
+                            val tester = NcnnEngine()
+                            val opened = tester.open(loaded, gpu = true, threads = 4)
+                            val testOut = if (opened) tester.upscale(testBmp, scale.coerceAtMost(2), 64) else null
+                            tester.close(); testBmp.recycle(); testOut?.recycle()
+                            status = if (testOut != null) "模型自检通过 · ${model.label}" else "模型自检失败：推理返回空"
+                        }
                     }.onFailure { status = "模型下载失败：${it.message}" }
                     downloading = false
                 }
