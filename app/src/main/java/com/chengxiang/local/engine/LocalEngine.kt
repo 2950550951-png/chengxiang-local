@@ -43,18 +43,24 @@ class LocalEngine(private val context: Context) {
             }
             if (mode == "C" && ncnnModel != null) {
                 onProgress(18, "NCNN Vulkan 分块推理")
-                val engine = NcnnEngine()
-                val ok = engine.open(ncnnModel, gpu = true, threads = 4)
-                if (ok) {
-                    val sourceForNcnn = working
-                    val up = engine.upscale(sourceForNcnn, effectiveScale, tile = 256)
-                    if (up != null) {
-                        if (sourceForNcnn !== src) sourceForNcnn.recycle()
-                        working = up
-                    }
+                fun infer(gpu: Boolean): Bitmap? {
+                    val engine = NcnnEngine()
+                    return try {
+                        if (!engine.open(ncnnModel, gpu = gpu, threads = 4)) null
+                        else engine.upscale(working, effectiveScale, tile = 256)
+                    } finally { engine.close() }
                 }
-                engine.close()
-                if (working === src) onProgress(30, "NCNN 不可用，回退本地基线")
+                var up = infer(true)
+                if (up == null) {
+                    onProgress(22, "Vulkan 推理失败，CPU 重试")
+                    up = infer(false)
+                }
+                if (up != null) {
+                    working.recycle()
+                    working = up
+                } else {
+                    onProgress(30, "NCNN 推理失败，回退本地基线")
+                }
             } else {
                 onProgress(25, "本地基线缩放")
                 val scaled = Bitmap.createScaledBitmap(src, targetW, targetH, true)

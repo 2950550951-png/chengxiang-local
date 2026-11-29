@@ -104,9 +104,10 @@ class VideoProcessor(private val context: Context) {
         var videoMuxTrack = -1
         var muxStarted = false
         var muxFinalized = false
-        val ncnn = if (mode == "C" && ncnnModel != null) NcnnEngine().also {
+        var ncnn = if (mode == "C" && ncnnModel != null) NcnnEngine().also {
             if (!it.open(ncnnModel, gpu = true, threads = 4)) { it.close(); error("NCNN 模型启动失败") }
         } else null
+        var ncnnGpu = ncnn != null
         var prevSmall: IntArray? = null
         var prevProc: Bitmap? = null
         var lastPts = 0L
@@ -189,7 +190,14 @@ class VideoProcessor(private val context: Context) {
                             bmp = rotate(bmp, rotation)
                             bmp = stabilize(bmp, prevSmall, stabilize) { prevSmall = it }
                             var processed = if (ncnn != null) {
-                                val up = ncnn.upscale(bmp, scale, 256)
+                                var up = ncnn.upscale(bmp, scale, 256)
+                                if (up == null && ncnnGpu) {
+                                    ncnn.close(); ncnnGpu = false
+                                    ncnn = NcnnEngine()
+                                    if (ncnn.open(ncnnModel!!, gpu = false, threads = 4)) {
+                                        up = ncnn.upscale(bmp, scale, 256)
+                                    } else { ncnn.close(); ncnn = null }
+                                }
                                 if (up != null) {
                                     bmp.recycle()
                                     if (up.width != outW || up.height != outH) {
