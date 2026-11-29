@@ -104,11 +104,15 @@ class VideoProcessor(private val context: Context) {
 
         fun drainEncoder(end: Boolean) {
             val bi = MediaCodec.BufferInfo()
+            var idle = 0
             while (true) {
                 val idx = encoder.dequeueOutputBuffer(bi, if (end) 10000 else 0)
                 if (idx == MediaCodec.INFO_TRY_AGAIN_LATER) {
-                    if (!end) break else continue
+                    if (!end) break
+                    if (++idle > 3000) error("编码器收尾超时：没有返回 EOS")
+                    continue
                 }
+                idle = 0
                 if (idx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                     videoMuxTrack = muxer.addTrack(encoder.outputFormat)
                     if (!muxStarted) { muxer.start(); muxStarted = true }
@@ -209,6 +213,17 @@ class VideoProcessor(private val context: Context) {
                     if (eos) decOutDone = true
                 }
                 drainEncoder(false)
+            }
+            onProgress(98, "编码收尾")
+            var eosAttempts = 0
+            while (true) {
+                val inIdx = encoder.dequeueInputBuffer(10000)
+                if (inIdx >= 0) {
+                    encoder.queueInputBuffer(inIdx, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                    break
+                }
+                drainEncoder(false)
+                if (++eosAttempts > 300) error("编码器无法提交结束帧")
             }
             drainEncoder(true)
             if (audioMuxTrack >= 0 && audioFormat != null) {
