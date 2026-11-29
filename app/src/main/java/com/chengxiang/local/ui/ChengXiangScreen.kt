@@ -44,6 +44,8 @@ import com.chengxiang.local.data.ModelCatalog
 import com.chengxiang.local.data.ModelRepository
 import com.chengxiang.local.engine.LocalEngine
 import com.chengxiang.local.engine.VideoProcessor
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -89,6 +91,8 @@ fun ChengXiangScreen() {
     var faceProtect by remember { mutableStateOf(true) }
     var stabilize by remember { mutableStateOf(true) }
     var temporal by remember { mutableStateOf(false) }
+    var runId by remember { mutableIntStateOf(0) }
+    var processJob by remember { mutableStateOf<Job?>(null) }
     var preDownscale by remember { mutableStateOf(false) }
     var focusFix by remember { mutableStateOf(false) }
     var showCWarning by remember { mutableStateOf(false) }
@@ -103,10 +107,16 @@ fun ChengXiangScreen() {
     fun tr(zh: String, en: String) = if (english) en else zh
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
-    ) { picked -> if (picked != null) { uri = picked; output = null; outputUri = null; status = "已从相册导入" } }
+    ) { picked -> if (picked != null) {
+        runId++; processJob?.cancel(); processJob = null; running = false
+        uri = picked; output = null; outputUri = null; status = "已从相册导入"
+    } }
     val videoPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
-    ) { picked -> if (picked != null) { videoUri = picked; output = null; outputUri = null; status = "已从相册导入视频" } }
+    ) { picked -> if (picked != null) {
+        runId++; processJob?.cancel(); processJob = null; running = false
+        videoUri = picked; output = null; outputUri = null; status = "已从相册导入视频"
+    } }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { }
@@ -132,7 +142,10 @@ fun ChengXiangScreen() {
                 Text(label, color = if (mediaType == v) Ink else Muted,
                     modifier = Modifier.clip(RoundedCornerShape(7.dp))
                         .background(if (mediaType == v) Amber else Color.Transparent)
-                        .clickable { mediaType = v }.padding(horizontal = 18.dp, vertical = 7.dp))
+                        .clickable {
+                            runId++; processJob?.cancel(); processJob = null; running = false
+                            mediaType = v; output = null; outputUri = null
+                        }.padding(horizontal = 18.dp, vertical = 7.dp))
             }
         }
         Spacer(Modifier.height(14.dp))
@@ -248,36 +261,43 @@ fun ChengXiangScreen() {
                 if (mode == "C" && cModel == null) {
                     status = "C 模式需要先下载模型包"; return@Button
                 }
+                val thisRun = ++runId
+                processJob?.cancel()
                 running = true; output = null; outputUri = null
-                scope.launch {
-                    runCatching {
+                processJob = scope.launch {
+                    try {
                         if (mediaType == "video") {
                             val file = VideoProcessor(context).process(video!!,
                                 java.io.File(context.cacheDir, "cx_video_${System.currentTimeMillis()}.mp4"),
-                                mode, cModel, scale, stabilize = stabilize, temporal = temporal,
+                                mode, cModel, scale, stabilize = stabilize, temporal = false,
                                 grain = vGrain.toInt(), focusFix = focusFix, quality = vQuality,
                                 denoise = vDenoise.toInt(), artifact = vArtifact.toInt(),
                                 detail = vDetail.toInt(), sharpen = vSharpen.toInt()) { p, s ->
                                 progress = p; status = s
                             }
+                            if (thisRun != runId) { file.delete(); return@launch }
                             output = file
                             outputUri = MediaExporter.export(context, file,
                                 "CX_${System.currentTimeMillis()}.mp4", "video/mp4")
-                            status = "视频已导出到 DCIM/澄像"
+                            if (thisRun == runId) status = "视频已导出到 DCIM/澄像"
                         } else {
                             val file = engine.enhance(imageUri!!, scale, sharpen, denoise, detail, format, quality,
                                 mode = mode, ncnnModel = cModel, chroma = chroma, artifact = artifact,
                                 grain = grain, faceProtect = faceProtect, preDownscale = preDownscale) { p, s ->
                                 progress = p; status = s
                             }
+                            if (thisRun != runId) { file.delete(); return@launch }
                             output = file
                             val mime = when (format) { "png" -> "image/png"; "webp" -> "image/webp"; else -> "image/jpeg" }
                             outputUri = MediaExporter.export(context, file,
                                 "CX_${System.currentTimeMillis()}.$format", mime)
-                            status = "已导出到 Pictures/澄像"
+                            if (thisRun == runId) status = "已导出到 Pictures/澄像"
                         }
-                    }.onFailure { status = it.message ?: "处理失败" }
-                    running = false
+                    } catch (t: Throwable) {
+                        if (thisRun == runId) status = t.message ?: "处理失败"
+                    } finally {
+                        if (thisRun == runId) running = false
+                    }
                 }
             }, modifier = Modifier.weight(1f),
                 enabled = !running,
@@ -358,11 +378,6 @@ fun ChengXiangScreen() {
                 Text(tr("视频防抖（平移裁切）", "Video stabilization (crop)"), color = Ivory, fontSize = 12.sp)
                 Spacer(Modifier.weight(1f))
                 Switch(checked = stabilize, onCheckedChange = { stabilize = it })
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(tr("视频帧间一致性", "Temporal consistency"), color = Ivory, fontSize = 12.sp)
-                Spacer(Modifier.weight(1f))
-                Switch(checked = temporal, onCheckedChange = { temporal = it })
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(tr("Focus Fix 对焦修复", "Focus Fix"), color = Ivory, fontSize = 12.sp)
