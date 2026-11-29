@@ -28,7 +28,13 @@ class LocalEngine(private val context: Context) {
             onProgress(5, "解码原片")
             val src = context.contentResolver.openInputStream(uri)?.use(BitmapFactory::decodeStream)
                 ?: error("无法读取图片")
-            val targetW = src.width * scale; val targetH = src.height * scale
+            val maxTargetPixels = 24_000_000L
+            var effectiveScale = scale
+            while (src.width.toLong() * src.height * effectiveScale * effectiveScale > maxTargetPixels && effectiveScale > 1) {
+                effectiveScale--
+            }
+            if (effectiveScale != scale) onProgress(8, "图片过大，实际输出 ${effectiveScale}x 以避免内存溢出")
+            val targetW = src.width * effectiveScale; val targetH = src.height * effectiveScale
             var working = src
             if (preDownscale && scale > 1 && minOf(src.width, src.height) > 1000) {
                 working = Bitmap.createScaledBitmap(src, (src.width * 0.85f).toInt(),
@@ -41,7 +47,7 @@ class LocalEngine(private val context: Context) {
                 val ok = engine.open(ncnnModel, gpu = true, threads = 4)
                 if (ok) {
                     val sourceForNcnn = working
-                    val up = engine.upscale(sourceForNcnn, scale, tile = 256)
+                    val up = engine.upscale(sourceForNcnn, effectiveScale, tile = 256)
                     if (up != null) {
                         if (sourceForNcnn !== src) sourceForNcnn.recycle()
                         working = up
@@ -51,7 +57,7 @@ class LocalEngine(private val context: Context) {
                 if (working === src) onProgress(30, "NCNN 不可用，回退本地基线")
             } else {
                 onProgress(25, "本地基线缩放")
-                working = Bitmap.createScaledBitmap(src, src.width * scale, src.height * scale, true)
+                working = Bitmap.createScaledBitmap(src, targetW, targetH, true)
                 src.recycle()
             }
             val faceFound = faceProtect && containsFace(working)
