@@ -28,7 +28,9 @@ object ModelRepository {
         val p = File(dir, "model.param")
         val b = File(dir, "model.bin")
         if (!p.exists() || !b.exists() || p.length() < 1024 || b.length() < 1024) return null
-        if (p.length() + b.length() < spec.sizeMb * MB * 7 / 10) return null
+        if (spec.paramBytes > 0 && p.length() != spec.paramBytes) return null
+        if (spec.binBytes > 0 && b.length() != spec.binBytes) return null
+        if (spec.paramBytes == 0L && p.length() + b.length() < spec.sizeMb * MB * 7 / 10) return null
         return NcnnModel(spec.label, p.absolutePath, b.absolutePath, scale,
             spec.inputName, spec.outputName, spec.nativeScale)
     }
@@ -55,10 +57,13 @@ object ModelRepository {
             dir.mkdirs()
             val p = File(dir, "model.param")
             val b = File(dir, "model.bin")
-            if (p.length() + b.length() >= spec.sizeMb * MB * 7 / 10) {
+            val ready = (spec.paramBytes == 0L || p.length() == spec.paramBytes) &&
+                (spec.binBytes == 0L || b.length() == spec.binBytes)
+            if (ready && p.length() > 1024 && b.length() > 1024) {
                 onProgress(100, p.length() + b.length(), p.length() + b.length())
                 return@withContext 1
             }
+            p.delete(); b.delete(); File(dir, p.name + ".part").delete(); File(dir, b.name + ".part").delete()
             val client = OkHttpClient.Builder()
                 .connectTimeout(30, TimeUnit.SECONDS)
                 .readTimeout(180, TimeUnit.SECONDS)
@@ -93,11 +98,14 @@ object ModelRepository {
                             }
                         }
                     }
-                    if (tmp.length() < 1024) error("模型文件下载不完整")
+                    val expectedFile = if (dst == p) spec.paramBytes else spec.binBytes
+                    if (tmp.length() < 1024 || (expectedFile > 0 && tmp.length() != expectedFile)) {
+                        error("模型文件不完整：${tmp.length()}/$expectedFile")
+                    }
                     if (!tmp.renameTo(dst)) error("模型文件保存失败")
                 }
             }
-            if (done < spec.sizeMb * MB * 6 / 10) error("模型文件不完整，请重试")
+            if (spec.binBytes > 0 && b.length() != spec.binBytes) error("模型文件不完整，请重试")
             onProgress(100, done, expected)
             1
         }
