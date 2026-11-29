@@ -84,6 +84,7 @@ fun ChengXiangScreen() {
     var status by remember { mutableStateOf("从相册选择照片开始") }
     var lastReport by remember { mutableStateOf("") }
     var rifeEnabled by remember { mutableStateOf(false) }
+    var cpuSafe by remember { mutableStateOf(false) }
     var rifeDownloading by remember { mutableStateOf(false) }
     var rifePct by remember { mutableIntStateOf(0) }
     var rifeTick by remember { mutableIntStateOf(0) }
@@ -229,6 +230,11 @@ fun ChengXiangScreen() {
             Text(tr("C 逐帧 + 4x + 高细节，慢/热", "C + 4x + high detail, slow/hot"),
                 color = Muted, fontSize = 10.sp)
         }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(tr("C 安全模式（CPU，防 Vulkan 闪退）", "C safe mode (CPU, avoid Vulkan crash)"), color = Ivory, fontSize = 12.sp)
+            Spacer(Modifier.weight(1f))
+            Switch(checked = cpuSafe, onCheckedChange = { cpuSafe = it })
+        }
         Spacer(Modifier.height(8.dp))
         Text(if (mode == "C") tr("C 模式：模型逐帧推理，画质优先；慢/热，2K60 不是实时。",
                 "C: per-frame model inference, quality first; slow/hot, 2K60 not realtime.")
@@ -319,7 +325,8 @@ fun ChengXiangScreen() {
                                 grain = vGrain.toInt(), focusFix = focusFix, quality = vQuality,
                                 denoise = vDenoise.toInt(), artifact = vArtifact.toInt(),
                                 detail = vDetail.toInt(), sharpen = vSharpen.toInt(),
-                                rifeModel = if (rifeEnabled && rifeReady) RifeRepository.find(context) else null) { p, s ->
+                                rifeModel = if (rifeEnabled && rifeReady) RifeRepository.find(context) else null,
+                                cpuOnly = cpuSafe) { p, s ->
                                 scope.launch { if (thisRun == runId) { progress = p; status = s } }
                             }
                             if (thisRun != runId) { file.delete(); return@launch }
@@ -338,7 +345,7 @@ fun ChengXiangScreen() {
                             val file = engine.enhance(imageUri!!, scale, sharpen, denoise, detail, format, quality,
                                 mode = mode, ncnnModel = cModel, chroma = chroma, artifact = artifact,
                                 grain = grain, faceProtect = faceProtect, preDownscale = preDownscale,
-                                faceDetail = faceDetail) { p, s ->
+                                faceDetail = faceDetail, cpuOnly = cpuSafe) { p, s ->
                                 scope.launch { if (thisRun == runId) { progress = p; status = s } }
                             }
                             if (thisRun != runId) { file.delete(); return@launch }
