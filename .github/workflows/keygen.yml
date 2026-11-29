@@ -1,0 +1,19 @@
+name: Generate Release Keystore
+on:
+  workflow_dispatch:
+jobs:
+  gen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate stable key
+        run: |
+          keytool -genkeypair -v -keystore release.jks -alias chengxiang \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass chengxiang123 -keypass chengxiang123 \
+            -dname "CN=ChengXiang, OU=Local, O=ChengXiang, L=Beijing, ST=Beijing, C=CN"
+          ls -l release.jks
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-keystore
+          path: release.jks
