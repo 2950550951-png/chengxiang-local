@@ -11,8 +11,8 @@ android {
         applicationId = "com.chengxiang.local"
         minSdk = 29
         targetSdk = 35
-        versionCode = 49
-        versionName = "0.49"
+        versionCode = 51
+        versionName = "0.51"
         ndkVersion = "27.0.12077973"
         ndk { abiFilters += listOf("arm64-v8a") }
         externalNativeBuild { cmake { arguments += "-DANDROID_STL=c++_shared" } }

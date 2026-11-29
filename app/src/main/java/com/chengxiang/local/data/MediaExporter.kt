@@ -2,6 +2,7 @@ package com.chengxiang.local.data
 
 import android.content.ContentValues
 import android.content.Context
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
@@ -22,10 +23,13 @@ object MediaExporter {
             val collection = if (isVideo) MediaStore.Video.Media.EXTERNAL_CONTENT_URI
             else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
             val relative = (if (isVideo) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_PICTURES) + "/澄像"
+            val now = System.currentTimeMillis()
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
                 put(MediaStore.MediaColumns.MIME_TYPE, mime)
                 put(MediaStore.MediaColumns.RELATIVE_PATH, relative)
+                put(MediaStore.MediaColumns.DATE_ADDED, now / 1000)
+                put(MediaStore.MediaColumns.DATE_MODIFIED, now / 1000)
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
             val resolver = context.contentResolver
@@ -34,9 +38,23 @@ object MediaExporter {
                 resolver.openOutputStream(uri)?.use { out ->
                     file.inputStream().use { it.copyTo(out) }
                 } ?: error("无法写入相册")
-                val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+                val done = ContentValues().apply {
+                    put(MediaStore.MediaColumns.IS_PENDING, 0)
+                    put(MediaStore.MediaColumns.DATE_MODIFIED, System.currentTimeMillis() / 1000)
+                }
                 resolver.update(uri, done, null, null)
                 resolver.notifyChange(uri, null)
+                // Force ColorOS/OPPO gallery refresh through the published path.
+                runCatching {
+                    resolver.query(uri, arrayOf(MediaStore.MediaColumns.DATA), null, null, null)?.use { c ->
+                        if (c.moveToFirst()) {
+                            val path = c.getString(0)
+                            if (!path.isNullOrBlank()) {
+                                MediaScannerConnection.scanFile(context, arrayOf(path), arrayOf(mime), null)
+                            }
+                        }
+                    }
+                }
                 uri
             } catch (e: Exception) {
                 runCatching { resolver.delete(uri, null, null) }
