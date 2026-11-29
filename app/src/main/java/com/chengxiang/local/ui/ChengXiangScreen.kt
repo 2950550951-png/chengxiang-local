@@ -178,7 +178,7 @@ fun ChengXiangScreen() {
                 scope.launch {
                     runCatching {
                         ModelRepository.downloadSpec(context, model) { p, read, total ->
-                            downloadPct = p; downloadRead = read; downloadTotal = total
+                            scope.launch { downloadPct = p; downloadRead = read; downloadTotal = total }
                         }
                         modelTick++
                         val loaded = ModelRepository.findModel(context, model, scale)
@@ -452,7 +452,7 @@ fun ChengXiangScreen() {
                     if (rifeDownloading) return@Button
                     rifeDownloading = true; rifePct = 0
                     scope.launch {
-                        runCatching { RifeRepository.download(context) { p, _, _ -> rifePct = p } }
+                        runCatching { RifeRepository.download(context) { p, _, _ -> scope.launch { rifePct = p } } }
                             .onSuccess { rifeTick++; status = "RIFE 模型已下载" }
                             .onFailure { status = "RIFE 下载失败：${it.message}" }
                         rifeDownloading = false
