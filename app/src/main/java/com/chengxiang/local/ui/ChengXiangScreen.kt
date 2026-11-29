@@ -46,6 +46,7 @@ import com.chengxiang.local.data.ModelRepository
 import com.chengxiang.local.data.RifeRepository
 import com.chengxiang.local.engine.LocalEngine
 import com.chengxiang.local.engine.NcnnEngine
+import com.chengxiang.local.engine.RifeEngine
 import com.chengxiang.local.engine.VideoProcessor
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
@@ -452,8 +453,21 @@ fun ChengXiangScreen() {
                     if (rifeDownloading) return@Button
                     rifeDownloading = true; rifePct = 0
                     scope.launch {
-                        runCatching { RifeRepository.download(context) { p, _, _ -> scope.launch { rifePct = p } } }
-                            .onSuccess { rifeTick++; status = "RIFE 模型已下载" }
+                        runCatching {
+                            RifeRepository.download(context) { p, _, _ -> scope.launch { rifePct = p } }
+                            val rm = RifeRepository.find(context) ?: error("RIFE 文件缺失")
+                            val a = android.graphics.Bitmap.createBitmap(64, 64, android.graphics.Bitmap.Config.ARGB_8888)
+                            val b = android.graphics.Bitmap.createBitmap(64, 64, android.graphics.Bitmap.Config.ARGB_8888)
+                            a.eraseColor(android.graphics.Color.DKGRAY); b.eraseColor(android.graphics.Color.LTGRAY)
+                            val eng = RifeEngine()
+                            var ok = eng.open(rm, gpu = true, threads = 4)
+                            var mid = if (ok) eng.interpolate(a, b) else null
+                            if (mid == null) { eng.close(); ok = eng.open(rm, gpu = false, threads = 4); mid = if (ok) eng.interpolate(a, b) else null }
+                            eng.close(); a.recycle(); b.recycle(); mid?.recycle()
+                            if (mid == null) error("RIFE 自检失败：推理返回空")
+                        }
+                            .onSuccess { rifeTick++; status = "RIFE 自检通过" }
+                            .onFailure { status = "RIFE 下载/自检失败：${it.message}" }
                             .onFailure { status = "RIFE 下载失败：${it.message}" }
                         rifeDownloading = false
                     }
