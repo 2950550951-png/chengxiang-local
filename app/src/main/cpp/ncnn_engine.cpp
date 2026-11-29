@@ -161,10 +161,9 @@ Java_com_chengxiang_local_engine_RifeEngine_nativeCreate(
     s->gpu = use_gpu && ncnn::get_gpu_count() > 0;
     s->net.opt.use_vulkan_compute = s->gpu;
     s->net.opt.num_threads = threads > 0 ? threads : 4;
-    bool safe = safe_gpu;
-    s->net.opt.use_fp16_packed = !safe;
-    s->net.opt.use_fp16_storage = !safe;
-    s->net.opt.use_fp16_arithmetic = !safe;
+    s->net.opt.use_fp16_packed = true;
+    s->net.opt.use_fp16_storage = true;
+    s->net.opt.use_fp16_arithmetic = true;
     int rc = s->net.load_param(p);
     if (rc == 0) rc = s->net.load_model(b);
     env->ReleaseStringUTFChars(param_path, p);
