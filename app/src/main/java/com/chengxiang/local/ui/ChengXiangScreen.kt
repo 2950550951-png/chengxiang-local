@@ -393,6 +393,23 @@ fun ChengXiangScreen() {
                     status = "崩溃日志已复制，请粘贴发给开发者"
                 }) { Text("复制上次崩溃日志", color = Color(0xFFE18374)) }
             }
+            if (Build.VERSION.SDK_INT >= 30) {
+                TextButton(onClick = {
+                    val txt = runCatching {
+                        val am = context.getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+                        val reasons = am.getHistoricalProcessExitReasons(context.packageName, 0, 3)
+                        reasons.joinToString("\n---\n") { r ->
+                            val trace = runCatching {
+                                r.traceInputStream?.bufferedReader()?.use { it.readText() }
+                            }.getOrNull() ?: ""
+                            "reason=${r.reason} status=${r.status} desc=${r.description} time=${r.timestamp}\n${trace.takeLast(3000)}"
+                        }.ifBlank { "无历史退出记录" }
+                    }.getOrElse { "读取失败：${it.message}" }
+                    val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    cm?.setPrimaryClip(ClipData.newPlainText("澄像退出原因", txt.takeLast(6000)))
+                    status = "上次退出原因已复制，请粘贴发给开发者"
+                }) { Text("复制上次退出原因", color = Color(0xFFE18374)) }
+            }
         }
         if (outputUri != null) {
             Spacer(Modifier.height(8.dp))
