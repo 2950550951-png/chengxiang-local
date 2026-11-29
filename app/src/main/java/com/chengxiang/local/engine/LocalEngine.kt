@@ -26,8 +26,7 @@ class LocalEngine(private val context: Context) {
                         onProgress: (Int, String) -> Unit): File =
         withContext(Dispatchers.Default) {
             onProgress(5, "解码原片")
-            val src = context.contentResolver.openInputStream(uri)?.use(BitmapFactory::decodeStream)
-                ?: error("无法读取图片")
+            val src = decodeSampled(context, uri)
             val maxTargetPixels = 48_000_000L
             var effectiveScale = scale
             while (src.width.toLong() * src.height * effectiveScale * effectiveScale > maxTargetPixels && effectiveScale > 1) {
@@ -125,6 +124,7 @@ class LocalEngine(private val context: Context) {
 
     /** Local texture enhancement on detected faces; no generative face replacement. */
     private fun refineFaceDetail(src: Bitmap): Bitmap {
+        if (src.width.toLong() * src.height > 16_000_000L) return src
         val rects = findFaceRects(src)
         if (rects.isEmpty()) return src
         val result = src.copy(Bitmap.Config.ARGB_8888, true)
@@ -183,6 +183,25 @@ class LocalEngine(private val context: Context) {
             rgb.recycle()
             out
         } catch (_: Exception) { emptyList() }
+    }
+
+
+    /** Decode a sampled bitmap; full-resolution 100MP photos otherwise OOM at decode. */
+    private fun decodeSampled(context: Context, uri: Uri): Bitmap {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) error("无法读取图片尺寸")
+        var sample = 1
+        val maxInputPixels = 16_000_000L
+        while ((bounds.outWidth / sample).toLong() * (bounds.outHeight / sample) > maxInputPixels) {
+            sample *= 2
+        }
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        return context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+            ?: error("图片解码失败")
     }
 
     @Suppress("DEPRECATION")
