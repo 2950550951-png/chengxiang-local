@@ -76,7 +76,7 @@ class LocalEngine(private val context: Context) {
             val safeSharpen = if (faceFound) sharpen * 0.55f else sharpen
             val safeDenoise = if (faceFound) denoise * 0.6f else denoise
             var sharpened = conservativeSharpen(denoised, safeSharpen / 100f, safeDenoise / 100f, detail / 100f)
-            if (faceDetail) sharpened = refineFaceDetail(sharpened)
+            if (faceDetail) sharpened = refineFaceDetail(sharpened, ncnnModel, effectiveScale)
             if (grain > 0f) sharpened = addGrain(sharpened, grain)
             if (sharpened.width != targetW || sharpened.height != targetH) {
                 val resized = Bitmap.createScaledBitmap(sharpened, targetW, targetH, true)
@@ -123,11 +123,14 @@ class LocalEngine(private val context: Context) {
 
 
     /** Local texture enhancement on detected faces; no generative face replacement. */
-    private fun refineFaceDetail(src: Bitmap): Bitmap {
+    private fun refineFaceDetail(src: Bitmap, model: NcnnModel?, targetScale: Int): Bitmap {
         if (src.width.toLong() * src.height > 16_000_000L) return src
         val rects = findFaceRects(src)
         if (rects.isEmpty()) return src
         val result = src.copy(Bitmap.Config.ARGB_8888, true)
+        val faceEngine = if (model != null) NcnnEngine().also {
+            if (!it.open(model, gpu = true, threads = 4)) it.close()
+        } else null
         for (rect in rects) {
             val pad = (rect.width() * 0.12f).toInt()
             val left = (rect.left - pad).coerceAtLeast(0)
@@ -137,7 +140,20 @@ class LocalEngine(private val context: Context) {
             val w = right - left; val h = bottom - top
             if (w < 24 || h < 24) continue
             val crop = Bitmap.createBitmap(src, left, top, w, h)
-            val refined = conservativeSharpen(crop, 0.42f, 0.02f, 0.35f)
+            val refined = run {
+                val up = faceEngine?.upscale(crop, targetScale.coerceAtMost(2), 128)
+                if (up != null) {
+                    val scaled = if (up.width != w || up.height != h) Bitmap.createScaledBitmap(up, w, h, true) else up
+                    if (scaled !== up) up.recycle()
+                    crop.recycle()
+                    scaled
+                } else {
+                    crop.recycle()
+                    Bitmap.createBitmap(src, left, top, w, h).let { fallback ->
+                        conservativeSharpen(fallback, 0.42f, 0.02f, 0.35f)
+                    }
+                }
+            }
             val overlay = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             val oc = Canvas(overlay)
             oc.drawBitmap(refined, 0f, 0f, null)
@@ -152,6 +168,7 @@ class LocalEngine(private val context: Context) {
             Canvas(result).drawBitmap(overlay, left.toFloat(), top.toFloat(), null)
             refined.recycle(); overlay.recycle()
         }
+        faceEngine?.close()
         src.recycle()
         return result
     }
