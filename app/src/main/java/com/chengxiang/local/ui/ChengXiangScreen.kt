@@ -85,6 +85,7 @@ fun ChengXiangScreen() {
     var lastReport by remember { mutableStateOf("") }
     var rifeEnabled by remember { mutableStateOf(false) }
     var cpuSafe by remember { mutableStateOf(false) }
+    var gpuSafe by remember { mutableStateOf(true) }
     var rifeDownloading by remember { mutableStateOf(false) }
     var rifePct by remember { mutableIntStateOf(0) }
     var rifeTick by remember { mutableIntStateOf(0) }
@@ -235,6 +236,11 @@ fun ChengXiangScreen() {
             Spacer(Modifier.weight(1f))
             Switch(checked = cpuSafe, onCheckedChange = { cpuSafe = it })
         }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(tr("GPU 兼容模式（关 fp16 / tile 64）", "GPU compatibility (no fp16 / tile 64)"), color = Ivory, fontSize = 12.sp)
+            Spacer(Modifier.weight(1f))
+            Switch(checked = gpuSafe, onCheckedChange = { gpuSafe = it })
+        }
         Spacer(Modifier.height(8.dp))
         Text(if (mode == "C") tr("C 模式：模型逐帧推理，画质优先；慢/热，2K60 不是实时。",
                 "C: per-frame model inference, quality first; slow/hot, 2K60 not realtime.")
@@ -326,7 +332,7 @@ fun ChengXiangScreen() {
                                 denoise = vDenoise.toInt(), artifact = vArtifact.toInt(),
                                 detail = vDetail.toInt(), sharpen = vSharpen.toInt(),
                                 rifeModel = if (rifeEnabled && rifeReady) RifeRepository.find(context) else null,
-                                cpuOnly = cpuSafe) { p, s ->
+                                cpuOnly = cpuSafe, gpuSafe = gpuSafe) { p, s ->
                                 scope.launch { if (thisRun == runId) { progress = p; status = s } }
                             }
                             if (thisRun != runId) { file.delete(); return@launch }
@@ -345,7 +351,7 @@ fun ChengXiangScreen() {
                             val file = engine.enhance(imageUri!!, scale, sharpen, denoise, detail, format, quality,
                                 mode = mode, ncnnModel = cModel, chroma = chroma, artifact = artifact,
                                 grain = grain, faceProtect = faceProtect, preDownscale = preDownscale,
-                                faceDetail = faceDetail, cpuOnly = cpuSafe) { p, s ->
+                                faceDetail = faceDetail, cpuOnly = cpuSafe, gpuSafe = gpuSafe) { p, s ->
                                 scope.launch { if (thisRun == runId) { progress = p; status = s } }
                             }
                             if (thisRun != runId) { file.delete(); return@launch }

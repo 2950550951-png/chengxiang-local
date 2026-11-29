@@ -15,11 +15,13 @@ data class NcnnModel(
 class NcnnEngine : AutoCloseable {
     private var handle: Long = 0L
     private var nativeScale = 2
+    private var safeGpu = false
 
-    fun open(model: NcnnModel, gpu: Boolean = true, threads: Int = 4): Boolean {
+    fun open(model: NcnnModel, gpu: Boolean = true, threads: Int = 4, safe: Boolean = false): Boolean {
         close()
         nativeScale = model.nativeScale.coerceAtLeast(1)
-        handle = nativeCreate(model.param, model.bin, model.inputName, model.outputName, gpu, threads)
+        safeGpu = safe
+        handle = nativeCreate(model.param, model.bin, model.inputName, model.outputName, gpu, threads, safe)
         return handle != 0L
     }
 
@@ -27,7 +29,8 @@ class NcnnEngine : AutoCloseable {
         if (handle == 0L) return null
         val output = Bitmap.createBitmap(input.width * scale, input.height * scale, Bitmap.Config.ARGB_8888)
         output.eraseColor(android.graphics.Color.BLACK)
-        val ok = nativeUpscale(handle, input, output, scale, tile)
+        val effectiveTile = if (safeGpu) minOf(tile, 64) else tile
+        val ok = nativeUpscale(handle, input, output, scale, effectiveTile)
         return if (ok) output else { output.recycle(); null }
     }
 
@@ -36,7 +39,7 @@ class NcnnEngine : AutoCloseable {
     }
 
     private external fun nativeCreate(param: String, bin: String, input: String, output: String,
-                                      gpu: Boolean, threads: Int): Long
+                                      gpu: Boolean, threads: Int, safe: Boolean): Long
     private external fun nativeUpscale(handle: Long, input: Bitmap, output: Bitmap,
                                        scale: Int, tile: Int): Boolean
     private external fun nativeRelease(handle: Long)

@@ -35,7 +35,7 @@ class VideoProcessor(private val context: Context) {
         grain: Int = 0,
         focusFix: Boolean = false,
         quality: Int = 90,
-        rifeModel: RifeModel? = null, cpuOnly: Boolean = false,
+        rifeModel: RifeModel? = null, cpuOnly: Boolean = false, gpuSafe: Boolean = false,
         denoise: Int = 16,
         artifact: Int = 20,
         detail: Int = 26,
@@ -108,7 +108,7 @@ class VideoProcessor(private val context: Context) {
         var muxStarted = false
         var muxFinalized = false
         var ncnn = if (mode == "C" && ncnnModel != null) NcnnEngine().also {
-            if (!it.open(ncnnModel, gpu = !cpuOnly, threads = 4)) { it.close(); error("NCNN 模型启动失败") }
+            if (!it.open(ncnnModel, gpu = !cpuOnly, threads = 4, safe = gpuSafe)) { it.close(); error("NCNN 模型启动失败") }
         } else null
         var ncnnGpu = ncnn != null
         val rife = if (rifeModel != null) RifeEngine().also {

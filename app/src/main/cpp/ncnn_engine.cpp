@@ -38,7 +38,7 @@ static ncnn::Mat rgb_from_bitmap(const uint32_t* pixels, int stride, int w, int 
 extern "C" JNIEXPORT jlong JNICALL
 Java_com_chengxiang_local_engine_NcnnEngine_nativeCreate(
         JNIEnv* env, jobject, jstring param_path, jstring bin_path,
-        jstring input_name, jstring output_name, jboolean use_gpu, jint threads) {
+        jstring input_name, jstring output_name, jboolean use_gpu, jint threads, jboolean safe_gpu) {
     const char* p = env->GetStringUTFChars(param_path, nullptr);
     const char* b = env->GetStringUTFChars(bin_path, nullptr);
     const char* in = env->GetStringUTFChars(input_name, nullptr);
@@ -49,9 +49,10 @@ Java_com_chengxiang_local_engine_NcnnEngine_nativeCreate(
     s->gpu = use_gpu && ncnn::get_gpu_count() > 0;
     s->net.opt.use_vulkan_compute = s->gpu;
     s->net.opt.num_threads = threads > 0 ? threads : 4;
-    s->net.opt.use_fp16_packed = true;
-    s->net.opt.use_fp16_storage = true;
-    s->net.opt.use_fp16_arithmetic = true;
+    bool safe = safe_gpu;
+    s->net.opt.use_fp16_packed = !safe;
+    s->net.opt.use_fp16_storage = !safe;
+    s->net.opt.use_fp16_arithmetic = !safe;
     int rc = s->net.load_param(p);
     if (rc == 0) rc = s->net.load_model(b);
     env->ReleaseStringUTFChars(param_path, p);
@@ -160,9 +161,10 @@ Java_com_chengxiang_local_engine_RifeEngine_nativeCreate(
     s->gpu = use_gpu && ncnn::get_gpu_count() > 0;
     s->net.opt.use_vulkan_compute = s->gpu;
     s->net.opt.num_threads = threads > 0 ? threads : 4;
-    s->net.opt.use_fp16_packed = true;
-    s->net.opt.use_fp16_storage = true;
-    s->net.opt.use_fp16_arithmetic = true;
+    bool safe = safe_gpu;
+    s->net.opt.use_fp16_packed = !safe;
+    s->net.opt.use_fp16_storage = !safe;
+    s->net.opt.use_fp16_arithmetic = !safe;
     int rc = s->net.load_param(p);
     if (rc == 0) rc = s->net.load_model(b);
     env->ReleaseStringUTFChars(param_path, p);

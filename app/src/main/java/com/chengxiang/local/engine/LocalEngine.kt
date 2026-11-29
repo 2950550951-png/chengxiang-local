@@ -23,6 +23,7 @@ class LocalEngine(private val context: Context) {
                         artifact: Float = 20f, grain: Float = 0f,
                         faceProtect: Boolean = true, preDownscale: Boolean = false,
                         qualityOverride: Int = 94, faceDetail: Boolean = false, cpuOnly: Boolean = false,
+                        gpuSafe: Boolean = false,
                         onProgress: (Int, String) -> Unit): File =
         withContext(Dispatchers.Default) {
             onProgress(5, "解码原片")
@@ -45,7 +46,7 @@ class LocalEngine(private val context: Context) {
                 fun infer(gpu: Boolean): Bitmap? {
                     val engine = NcnnEngine()
                     return try {
-                        if (!engine.open(ncnnModel, gpu = gpu && !cpuOnly, threads = 4)) null
+                        if (!engine.open(ncnnModel, gpu = gpu && !cpuOnly, threads = 4, safe = gpuSafe)) null
                         else engine.upscale(working, effectiveScale, tile = 256)
                     } finally { engine.close() }
                 }
@@ -76,7 +77,7 @@ class LocalEngine(private val context: Context) {
             val safeSharpen = if (faceFound) sharpen * 0.55f else sharpen
             val safeDenoise = if (faceFound) denoise * 0.6f else denoise
             var sharpened = conservativeSharpen(denoised, safeSharpen / 100f, safeDenoise / 100f, detail / 100f)
-            if (faceDetail) sharpened = refineFaceDetail(sharpened, ncnnModel, effectiveScale, cpuOnly)
+            if (faceDetail) sharpened = refineFaceDetail(sharpened, ncnnModel, effectiveScale, cpuOnly, gpuSafe)
             if (grain > 0f) sharpened = addGrain(sharpened, grain)
             if (sharpened.width != targetW || sharpened.height != targetH) {
                 val resized = Bitmap.createScaledBitmap(sharpened, targetW, targetH, true)
@@ -123,13 +124,13 @@ class LocalEngine(private val context: Context) {
 
 
     /** Local texture enhancement on detected faces; no generative face replacement. */
-    private fun refineFaceDetail(src: Bitmap, model: NcnnModel?, targetScale: Int, cpuOnly: Boolean): Bitmap {
+    private fun refineFaceDetail(src: Bitmap, model: NcnnModel?, targetScale: Int, cpuOnly: Boolean, gpuSafe: Boolean): Bitmap {
         if (src.width.toLong() * src.height > 16_000_000L) return src
         val rects = findFaceRects(src)
         if (rects.isEmpty()) return src
         val result = src.copy(Bitmap.Config.ARGB_8888, true)
         val faceEngine = if (model != null) NcnnEngine().also {
-            if (!it.open(model, gpu = !cpuOnly, threads = 4)) it.close()
+            if (!it.open(model, gpu = !cpuOnly, threads = 4, safe = gpuSafe)) it.close()
         } else null
         for (rect in rects) {
             val pad = (rect.width() * 0.12f).toInt()
