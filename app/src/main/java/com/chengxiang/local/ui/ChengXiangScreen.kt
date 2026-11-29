@@ -1,6 +1,8 @@
 package com.chengxiang.local.ui
 
+import android.Manifest
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -36,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.chengxiang.local.BuildConfig
 import com.chengxiang.local.data.MediaExporter
 import com.chengxiang.local.data.ModelCatalog
 import com.chengxiang.local.data.ModelRepository
@@ -90,17 +93,32 @@ fun ChengXiangScreen() {
     var focusFix by remember { mutableStateOf(false) }
     var showCWarning by remember { mutableStateOf(false) }
     var quality by remember { mutableIntStateOf(94) }
+    var vSharpen by remember { mutableFloatStateOf(12f) }
+    var vDenoise by remember { mutableFloatStateOf(10f) }
+    var vDetail by remember { mutableFloatStateOf(18f) }
+    var vArtifact by remember { mutableFloatStateOf(12f) }
+    var vGrain by remember { mutableFloatStateOf(0f) }
+    var vQuality by remember { mutableIntStateOf(90) }
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { picked -> if (picked != null) { uri = picked; output = null; outputUri = null; status = "已从相册导入" } }
     val videoPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { picked -> if (picked != null) { videoUri = picked; output = null; outputUri = null; status = "已从相册导入视频" } }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { }
+    LaunchedEffect(Unit) {
+        val perms = if (Build.VERSION.SDK_INT >= 33) arrayOf(
+            Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO
+        ) else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+        permissionLauncher.launch(perms)
+    }
 
     Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding()
         .verticalScroll(rememberScrollState()).padding(16.dp)) {
         Text("澄像", color = Ivory, fontFamily = FontFamily.Serif, fontSize = 30.sp, letterSpacing = 4.sp)
-        Text("CHENGXIANG · ON-DEVICE NCNN", color = Amber, fontSize = 9.sp, letterSpacing = 2.sp)
+        Text("CHENGXIANG · ON-DEVICE NCNN · v${BuildConfig.VERSION_NAME}", color = Amber, fontSize = 9.sp, letterSpacing = 2.sp)
         Spacer(Modifier.height(14.dp))
         Row(Modifier.clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = .05f)).padding(3.dp)) {
             listOf("image" to "图片", "video" to "视频").forEach { (v, label) ->
@@ -228,9 +246,9 @@ fun ChengXiangScreen() {
                             val file = VideoProcessor(context).process(video!!,
                                 java.io.File(context.cacheDir, "cx_video_${System.currentTimeMillis()}.mp4"),
                                 mode, cModel, scale, stabilize = stabilize, temporal = temporal,
-                                grain = grain.toInt(), focusFix = focusFix, quality = quality,
-                                denoise = denoise.toInt(), artifact = artifact.toInt(),
-                                detail = detail.toInt(), sharpen = sharpen.toInt()) { p, s ->
+                                grain = vGrain.toInt(), focusFix = focusFix, quality = vQuality,
+                                denoise = vDenoise.toInt(), artifact = vArtifact.toInt(),
+                                detail = vDetail.toInt(), sharpen = vSharpen.toInt()) { p, s ->
                                 progress = p; status = s
                             }
                             output = file
@@ -278,14 +296,6 @@ fun ChengXiangScreen() {
                 runCatching { context.startActivity(intent) }
             }) { Text("打开结果", color = Amber) }
         }
-        Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("jpg", "png", "webp").forEach { f ->
-                Text(f.uppercase(), color = if (format == f) Ink else Muted,
-                    modifier = Modifier.clip(CircleShape).background(if (format == f) Amber else Surface)
-                        .clickable { format = f }.padding(horizontal = 13.dp, vertical = 7.dp))
-            }
-        }
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(1, 2, 3, 4).forEach { s ->
@@ -295,38 +305,58 @@ fun ChengXiangScreen() {
             }
         }
         Spacer(Modifier.height(10.dp))
-        SliderRow("锐化", sharpen, 0f, 100f) { sharpen = it }
-        SliderRow("亮度降噪", denoise, 0f, 100f) { denoise = it }
-        SliderRow("细节恢复", detail, 0f, 100f) { detail = it }
-        SliderRow("色彩降噪", chroma, 0f, 100f) { chroma = it }
-        SliderRow("压缩还原", artifact, 0f, 100f) { artifact = it }
-        SliderRow("胶片颗粒", grain, 0f, 100f) { grain = it }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("人脸保护（检测到脸时降低降噪/锐化，不磨皮）", color = Ivory, fontSize = 12.sp)
-            Spacer(Modifier.weight(1f))
-            Switch(checked = faceProtect, onCheckedChange = { faceProtect = it })
+        if (mediaType == "image") {
+            SliderRow("锐化", sharpen, 0f, 100f) { sharpen = it }
+            SliderRow("亮度降噪", denoise, 0f, 100f) { denoise = it }
+            SliderRow("细节恢复", detail, 0f, 100f) { detail = it }
+            SliderRow("色彩降噪", chroma, 0f, 100f) { chroma = it }
+            SliderRow("压缩还原", artifact, 0f, 100f) { artifact = it }
+            SliderRow("胶片颗粒", grain, 0f, 100f) { grain = it }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("人脸保护（降噪/锐化降权，不磨皮）", color = Ivory, fontSize = 12.sp)
+                Spacer(Modifier.weight(1f))
+                Switch(checked = faceProtect, onCheckedChange = { faceProtect = it })
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("预降采样（仅大图）", color = Ivory, fontSize = 12.sp)
+                Spacer(Modifier.weight(1f))
+                Switch(checked = preDownscale, onCheckedChange = { preDownscale = it })
+            }
+            SliderRow("图片质量", quality.toFloat(), 60f, 100f) { quality = it.toInt() }
+            Spacer(Modifier.height(4.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("jpg", "png", "webp").forEach { f ->
+                    Text(f.uppercase(), color = if (format == f) Ink else Muted,
+                        modifier = Modifier.clip(CircleShape).background(if (format == f) Amber else Surface)
+                            .clickable { format = f }.padding(horizontal = 13.dp, vertical = 7.dp))
+                }
+            }
+        } else {
+            Text("视频专用参数", color = Amber, fontSize = 10.sp, letterSpacing = 1.sp)
+            SliderRow("视频锐化", vSharpen, 0f, 100f) { vSharpen = it }
+            SliderRow("视频降噪", vDenoise, 0f, 100f) { vDenoise = it }
+            SliderRow("视频细节", vDetail, 0f, 100f) { vDetail = it }
+            SliderRow("视频去块", vArtifact, 0f, 100f) { vArtifact = it }
+            SliderRow("视频颗粒", vGrain, 0f, 100f) { vGrain = it }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("视频防抖（平移裁切）", color = Ivory, fontSize = 12.sp)
+                Spacer(Modifier.weight(1f))
+                Switch(checked = stabilize, onCheckedChange = { stabilize = it })
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("视频帧间一致性", color = Ivory, fontSize = 12.sp)
+                Spacer(Modifier.weight(1f))
+                Switch(checked = temporal, onCheckedChange = { temporal = it })
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Focus Fix 对焦修复", color = Ivory, fontSize = 12.sp)
+                Spacer(Modifier.weight(1f))
+                Switch(checked = focusFix, onCheckedChange = { focusFix = it })
+            }
+            SliderRow("视频质量", vQuality.toFloat(), 60f, 100f) { vQuality = it.toInt() }
+            Text("A 模式：硬件防抖/编码，参数主要服务 C；C 模式逐帧 NCNN 才吃这些质量参数。",
+                color = Muted, fontSize = 10.sp)
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("视频防抖（平移裁切）", color = Ivory, fontSize = 12.sp)
-            Spacer(Modifier.weight(1f))
-            Switch(checked = stabilize, onCheckedChange = { stabilize = it })
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("视频帧间一致性", color = Ivory, fontSize = 12.sp)
-            Spacer(Modifier.weight(1f))
-            Switch(checked = temporal, onCheckedChange = { temporal = it })
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("预降采样（仅图片大图）", color = Ivory, fontSize = 12.sp)
-            Spacer(Modifier.weight(1f))
-            Switch(checked = preDownscale, onCheckedChange = { preDownscale = it })
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Focus Fix 对焦修复（视频）", color = Ivory, fontSize = 12.sp)
-            Spacer(Modifier.weight(1f))
-            Switch(checked = focusFix, onCheckedChange = { focusFix = it })
-        }
-        SliderRow("输出质量", quality.toFloat(), 60f, 100f) { quality = it.toInt() }
         Spacer(Modifier.height(12.dp))
         Text("模型 / 领域", color = Amber, fontSize = 10.sp, letterSpacing = 2.sp)
         Spacer(Modifier.height(6.dp))
