@@ -28,7 +28,7 @@ class LocalEngine(private val context: Context) {
             onProgress(5, "解码原片")
             val src = context.contentResolver.openInputStream(uri)?.use(BitmapFactory::decodeStream)
                 ?: error("无法读取图片")
-            val maxTargetPixels = 24_000_000L
+            val maxTargetPixels = 48_000_000L
             var effectiveScale = scale
             while (src.width.toLong() * src.height * effectiveScale * effectiveScale > maxTargetPixels && effectiveScale > 1) {
                 effectiveScale--

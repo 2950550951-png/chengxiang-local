@@ -185,6 +185,25 @@ fun ChengXiangScreen() {
                 )
             }
         }
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(tr("MAX 画质预设", "MAX quality preset"), color = Amber, fontSize = 11.sp,
+                modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                    .background(Amber.copy(alpha = .12f))
+                    .clickable {
+                        mode = "C"; scale = 4
+                        model = ModelCatalog.models.first { it.id == "esrgan" }
+                        sharpen = 65f; denoise = 8f; detail = 80f
+                        chroma = 5f; artifact = 5f; grain = 0f
+                        faceProtect = false; quality = 100
+                        vSharpen = 55f; vDenoise = 8f; vDetail = 70f; vArtifact = 5f
+                        vQuality = 100; temporal = false
+                        status = "MAX: 需要先下载 Real-ESRGAN 模型；C 很慢/热，2K60 非实时"
+                    }.padding(horizontal = 10.dp, vertical = 6.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(tr("C 逐帧 + 4x + 高细节，慢/热", "C + 4x + high detail, slow/hot"),
+                color = Muted, fontSize = 10.sp)
+        }
         Spacer(Modifier.height(8.dp))
         Text(if (mode == "C") tr("C 模式：模型逐帧推理，画质优先；慢/热，2K60 不是实时。",
                 "C: per-frame model inference, quality first; slow/hot, 2K60 not realtime.")

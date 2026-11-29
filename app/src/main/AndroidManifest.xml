@@ -10,6 +10,7 @@
     <application
         android:name=".LocalApp"
         android:allowBackup="false"
+        android:largeHeap="true"
         android:icon="@mipmap/ic_launcher"
         android:label="澄像 Local"
         android:supportsRtl="true"
