@@ -57,8 +57,9 @@ class LocalEngine(private val context: Context) {
                 if (working === src) onProgress(30, "NCNN 不可用，回退本地基线")
             } else {
                 onProgress(25, "本地基线缩放")
-                working = Bitmap.createScaledBitmap(src, targetW, targetH, true)
-                src.recycle()
+                val scaled = Bitmap.createScaledBitmap(src, targetW, targetH, true)
+                if (scaled !== src) src.recycle()
+                working = scaled
             }
             val faceFound = faceProtect && containsFace(working)
             if (faceFound) onProgress(42, "检测到人脸：降低平滑与锐化，保留皮肤纹理")
@@ -73,7 +74,8 @@ class LocalEngine(private val context: Context) {
             if (grain > 0f) sharpened = addGrain(sharpened, grain)
             if (sharpened.width != targetW || sharpened.height != targetH) {
                 val resized = Bitmap.createScaledBitmap(sharpened, targetW, targetH, true)
-                sharpened.recycle(); sharpened = resized
+                if (resized !== sharpened) sharpened.recycle()
+                sharpened = resized
             }
             onProgress(80, "编码输出")
             val ext = if (format == "png") "png" else if (format == "webp") "webp" else "jpg"
