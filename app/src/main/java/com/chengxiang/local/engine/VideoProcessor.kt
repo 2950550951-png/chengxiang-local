@@ -35,6 +35,7 @@ class VideoProcessor(private val context: Context) {
         grain: Int = 0,
         focusFix: Boolean = false,
         quality: Int = 90,
+        rifeModel: RifeModel? = null,
         denoise: Int = 16,
         artifact: Int = 20,
         detail: Int = 26,
@@ -61,7 +62,7 @@ class VideoProcessor(private val context: Context) {
         var fps = if (vf.containsKey(MediaFormat.KEY_FRAME_RATE)) vf.getInteger(MediaFormat.KEY_FRAME_RATE) else 30
         if (fps <= 0) fps = 30
         val sourceFps = fps
-        val targetFps = fps.coerceAtMost(60)
+        val targetFps = if (rifeModel != null) (fps * 2).coerceAtMost(60) else fps.coerceAtMost(60)
 
         val retriever = MediaMetadataRetriever()
         var rotation = 0
@@ -96,7 +97,7 @@ class VideoProcessor(private val context: Context) {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, colorFormat)
             val q = quality.coerceIn(60, 100) / 100f
             setInteger(MediaFormat.KEY_BIT_RATE, max(3_000_000, (outW.toLong() * outH * q * 6).toInt()))
-            setInteger(MediaFormat.KEY_FRAME_RATE, targetFps)
+            setInteger(MediaFormat.KEY_FRAME_RATE, if (rifeModel != null) targetFps.coerceAtMost(60) else targetFps)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
         }
         encoder.configure(ef, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
@@ -110,6 +111,11 @@ class VideoProcessor(private val context: Context) {
             if (!it.open(ncnnModel, gpu = true, threads = 4)) { it.close(); error("NCNN 模型启动失败") }
         } else null
         var ncnnGpu = ncnn != null
+        val rife = if (rifeModel != null) RifeEngine().also {
+            if (!it.open(rifeModel, gpu = true, threads = 4)) { it.close(); error("RIFE 模型启动失败") }
+        } else null
+        var rifePrev: Bitmap? = null
+        var rifePrevPts = 0L
         val thermal = (context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager)?.currentThermalStatus ?: 0
         val ncnnTile = if (thermal >= 3) 128 else 256
         var prevSmall: IntArray? = null
@@ -233,12 +239,36 @@ class VideoProcessor(private val context: Context) {
                                 prevProc?.recycle()
                                 prevProc = blended
                                 val finalFrame = if (grain > 0) addGrain(blended, grain) else blended
+                                if (rife != null && rifePrev != null) {
+                                    val mid = rife.interpolate(rifePrev!!, finalFrame)
+                                    if (mid != null) {
+                                        feedEncoder(mid, (rifePrevPts + info.presentationTimeUs) / 2)
+                                        mid.recycle()
+                                    }
+                                }
                                 feedEncoder(finalFrame, info.presentationTimeUs)
+                                if (rife != null) {
+                                    rifePrev?.recycle()
+                                    rifePrev = finalFrame.copy(Bitmap.Config.ARGB_8888, false)
+                                    rifePrevPts = info.presentationTimeUs
+                                }
                                 if (finalFrame !== blended) finalFrame.recycle()
                             } else {
                                 prevProc?.recycle(); prevProc = processed
                                 val finalFrame = if (grain > 0) addGrain(processed, grain) else processed
+                                if (rife != null && rifePrev != null) {
+                                    val mid = rife.interpolate(rifePrev!!, finalFrame)
+                                    if (mid != null) {
+                                        feedEncoder(mid, (rifePrevPts + info.presentationTimeUs) / 2)
+                                        mid.recycle()
+                                    }
+                                }
                                 feedEncoder(finalFrame, info.presentationTimeUs)
+                                if (rife != null) {
+                                    rifePrev?.recycle()
+                                    rifePrev = finalFrame.copy(Bitmap.Config.ARGB_8888, false)
+                                    rifePrevPts = info.presentationTimeUs
+                                }
                                 if (finalFrame !== processed) finalFrame.recycle()
                             }
                             lastPts = info.presentationTimeUs
@@ -316,7 +346,7 @@ class VideoProcessor(private val context: Context) {
             try { if (muxStarted && !muxFinalized) muxer.stop() } catch (_: Exception) {}
             try { muxer.release() } catch (_: Exception) {}
             try { extractor.release() } catch (_: Exception) {}
-            prevProc?.recycle(); ncnn?.close()
+            prevProc?.recycle(); rifePrev?.recycle(); ncnn?.close(); rife?.close()
         }
     }
 

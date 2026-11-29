@@ -144,3 +144,83 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_chengxiang_local_engine_NcnnEngine_nativeRelease(JNIEnv*, jobject, jlong handle) {
     if (handle) delete (Session*)(uintptr_t)handle;
 }
+
+struct RifeSession {
+    ncnn::Net net;
+    bool gpu = false;
+};
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_com_chengxiang_local_engine_RifeEngine_nativeCreate(
+        JNIEnv* env, jobject, jstring param_path, jstring bin_path,
+        jboolean use_gpu, jint threads) {
+    const char* p = env->GetStringUTFChars(param_path, nullptr);
+    const char* b = env->GetStringUTFChars(bin_path, nullptr);
+    auto* s = new RifeSession();
+    s->gpu = use_gpu && ncnn::get_gpu_count() > 0;
+    s->net.opt.use_vulkan_compute = s->gpu;
+    s->net.opt.num_threads = threads > 0 ? threads : 4;
+    s->net.opt.use_fp16_packed = true;
+    s->net.opt.use_fp16_storage = true;
+    s->net.opt.use_fp16_arithmetic = true;
+    int rc = s->net.load_param(p);
+    if (rc == 0) rc = s->net.load_model(b);
+    env->ReleaseStringUTFChars(param_path, p);
+    env->ReleaseStringUTFChars(bin_path, b);
+    if (rc != 0) { delete s; return 0; }
+    return (jlong)(uintptr_t)s;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_chengxiang_local_engine_RifeEngine_nativeInterpolate(
+        JNIEnv* env, jobject, jlong handle, jobject input0, jobject input1, jobject output) {
+    if (!handle) return JNI_FALSE;
+    auto* s = (RifeSession*)(uintptr_t)handle;
+    AndroidBitmapInfo i0{}, i1{}, oi{};
+    if (AndroidBitmap_getInfo(env, input0, &i0) != ANDROID_BITMAP_RESULT_SUCCESS ||
+        AndroidBitmap_getInfo(env, input1, &i1) != ANDROID_BITMAP_RESULT_SUCCESS ||
+        AndroidBitmap_getInfo(env, output, &oi) != ANDROID_BITMAP_RESULT_SUCCESS) return JNI_FALSE;
+    if (i0.width != i1.width || i0.height != i1.height ||
+        i0.width != oi.width || i0.height != oi.height) return JNI_FALSE;
+    void* p0 = nullptr; void* p1 = nullptr; void* po = nullptr;
+    if (AndroidBitmap_lockPixels(env, input0, &p0) != ANDROID_BITMAP_RESULT_SUCCESS) return JNI_FALSE;
+    if (AndroidBitmap_lockPixels(env, input1, &p1) != ANDROID_BITMAP_RESULT_SUCCESS) {
+        AndroidBitmap_unlockPixels(env, input0); return JNI_FALSE;
+    }
+    if (AndroidBitmap_lockPixels(env, output, &po) != ANDROID_BITMAP_RESULT_SUCCESS) {
+        AndroidBitmap_unlockPixels(env, input0); AndroidBitmap_unlockPixels(env, input1); return JNI_FALSE;
+    }
+    int w = (int)i0.width, h = (int)i0.height;
+    int stride0 = (int)(i0.stride / 4), stride1 = (int)(i1.stride / 4), strideo = (int)(oi.stride / 4);
+    ncnn::Mat a = rgb_from_bitmap((const uint32_t*)p0, stride0, w, h, 0, 0, w, h);
+    ncnn::Mat b = rgb_from_bitmap((const uint32_t*)p1, stride1, w, h, 0, 0, w, h);
+    ncnn::Extractor ex = s->net.create_extractor();
+    ex.input("in0", a);
+    ex.input("in1", b);
+    ncnn::Mat out;
+    bool ok = ex.extract("out0", out) == 0;
+    if (ok) {
+        ncnn::Mat unpacked;
+        if (out.elempack != 1) ncnn::convert_packing(out, unpacked, 1);
+        const ncnn::Mat& res = out.elempack == 1 ? out : unpacked;
+        auto* dst = (uint32_t*)po;
+        for (int y = 0; y < h; ++y) {
+            uint32_t* drow = dst + (size_t)y * strideo;
+            for (int x = 0; x < w; ++x) {
+                int r = (int)std::lround(std::min(1.0f, std::max(0.0f, res.channel(0)[y * res.w + x])) * 255.0f);
+                int g = (int)std::lround(std::min(1.0f, std::max(0.0f, res.channel(1)[y * res.w + x])) * 255.0f);
+                int bl = (int)std::lround(std::min(1.0f, std::max(0.0f, res.channel(2)[y * res.w + x])) * 255.0f);
+                drow[x] = 0xFF000000u | ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)bl;
+            }
+        }
+    }
+    AndroidBitmap_unlockPixels(env, input0);
+    AndroidBitmap_unlockPixels(env, input1);
+    AndroidBitmap_unlockPixels(env, output);
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_chengxiang_local_engine_RifeEngine_nativeRelease(JNIEnv*, jobject, jlong handle) {
+    if (handle) delete (RifeSession*)(uintptr_t)handle;
+}

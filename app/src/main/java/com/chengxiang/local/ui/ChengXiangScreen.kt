@@ -43,6 +43,7 @@ import com.chengxiang.local.BuildConfig
 import com.chengxiang.local.data.MediaExporter
 import com.chengxiang.local.data.ModelCatalog
 import com.chengxiang.local.data.ModelRepository
+import com.chengxiang.local.data.RifeRepository
 import com.chengxiang.local.engine.LocalEngine
 import com.chengxiang.local.engine.NcnnEngine
 import com.chengxiang.local.engine.VideoProcessor
@@ -79,6 +80,11 @@ fun ChengXiangScreen() {
     var progress by remember { mutableIntStateOf(0) }
     var status by remember { mutableStateOf("从相册选择照片开始") }
     var lastReport by remember { mutableStateOf("") }
+    var rifeEnabled by remember { mutableStateOf(false) }
+    var rifeDownloading by remember { mutableStateOf(false) }
+    var rifePct by remember { mutableIntStateOf(0) }
+    var rifeTick by remember { mutableIntStateOf(0) }
+    val rifeReady = remember(rifeTick) { RifeRepository.find(context) != null }
     var model by remember { mutableStateOf(ModelCatalog.models.first()) }
     var scale by remember { mutableIntStateOf(2) }
     val cModel = remember(scale, mode, modelTick, model) {
@@ -308,7 +314,8 @@ fun ChengXiangScreen() {
                                 mode, cModel, scale, stabilize = stabilize, temporal = false,
                                 grain = vGrain.toInt(), focusFix = focusFix, quality = vQuality,
                                 denoise = vDenoise.toInt(), artifact = vArtifact.toInt(),
-                                detail = vDetail.toInt(), sharpen = vSharpen.toInt()) { p, s ->
+                                detail = vDetail.toInt(), sharpen = vSharpen.toInt(),
+                                rifeModel = if (rifeEnabled && rifeReady) RifeRepository.find(context) else null) { p, s ->
                                 scope.launch { if (thisRun == runId) { progress = p; status = s } }
                             }
                             if (thisRun != runId) { file.delete(); return@launch }
@@ -434,6 +441,29 @@ fun ChengXiangScreen() {
                 Text(tr("Focus Fix 对焦修复", "Focus Fix"), color = Ivory, fontSize = 12.sp)
                 Spacer(Modifier.weight(1f))
                 Switch(checked = focusFix, onCheckedChange = { focusFix = it })
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(tr("RIFE 60fps 插帧", "RIFE 60fps interpolation"), color = Ivory, fontSize = 12.sp)
+                Spacer(Modifier.weight(1f))
+                Switch(checked = rifeEnabled, onCheckedChange = { rifeEnabled = it })
+            }
+            if (rifeEnabled && !rifeReady) {
+                Button(onClick = {
+                    if (rifeDownloading) return@Button
+                    rifeDownloading = true; rifePct = 0
+                    scope.launch {
+                        runCatching { RifeRepository.download(context) { p, _, _ -> rifePct = p } }
+                            .onSuccess { rifeTick++; status = "RIFE 模型已下载" }
+                            .onFailure { status = "RIFE 下载失败：${it.message}" }
+                        rifeDownloading = false
+                    }
+                }, enabled = !rifeDownloading, colors = ButtonDefaults.buttonColors(containerColor = Surface)) {
+                    Text(if (rifeDownloading) "下载 RIFE $rifePct%" else "下载 RIFE 模型（约11MB）", color = Ivory)
+                }
+            }
+            if (rifeEnabled) {
+                Text(tr("RIFE 会成倍增加耗时/发热，2K60 仍非实时", "RIFE doubles time/heat; 2K60 still not realtime"),
+                    color = Color(0xFFE18374), fontSize = 10.sp)
             }
             SliderRow(tr("视频质量", "Video quality"), vQuality.toFloat(), 60f, 100f) { vQuality = it.toInt() }
             Text("A 模式：硬件防抖/编码，参数主要服务 C；C 模式逐帧 NCNN 才吃这些质量参数。",
