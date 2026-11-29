@@ -263,7 +263,7 @@ fun ChengXiangScreen() {
                             output = file
                             outputUri = MediaExporter.export(context, file,
                                 "CX_${System.currentTimeMillis()}.mp4", "video/mp4")
-                            status = "视频已导出到 DCIM/澄像"
+                            status = "视频已导出到 Movies/澄像"
                         } else {
                             val file = engine.enhance(imageUri!!, scale, sharpen, denoise, detail, format, quality,
                                 mode = mode, ncnnModel = cModel, chroma = chroma, artifact = artifact,
@@ -274,7 +274,7 @@ fun ChengXiangScreen() {
                             val mime = when (format) { "png" -> "image/png"; "webp" -> "image/webp"; else -> "image/jpeg" }
                             outputUri = MediaExporter.export(context, file,
                                 "CX_${System.currentTimeMillis()}.$format", mime)
-                            status = "已导出到 DCIM/澄像"
+                            status = "已导出到 Pictures/澄像"
                         }
                     }.onFailure { status = it.message ?: "处理失败" }
                     running = false
@@ -286,6 +286,13 @@ fun ChengXiangScreen() {
                 Text(if (running) "$progress%" else tr("开始修复", "Start"), color = Ink)
             }
         }
+        Spacer(Modifier.height(8.dp))
+        if (running) {
+            LinearProgressIndicator(progress = { progress.coerceIn(0, 100) / 100f },
+                modifier = Modifier.fillMaxWidth(), color = Amber)
+        }
+        Text(if (running) "处理中 $progress% · $status" else status,
+            color = if (running) Amber else Muted, fontSize = 12.sp)
         if (outputUri != null) {
             Spacer(Modifier.height(8.dp))
             TextButton(onClick = {
@@ -386,8 +393,6 @@ fun ChengXiangScreen() {
         Spacer(Modifier.height(8.dp))
         Text(tr("防崩坏：不做生成式人脸、不自动调色；锐化受局部极值夹紧。C 模式人脸特写建议切 A。", "Safety: no generative faces, no auto color; sharpening is headroom-clamped. Use A for face close-ups in C."),
             color = Muted, fontSize = 10.sp)
-        Spacer(Modifier.height(4.dp))
-        Text(status, color = if (running) Amber else Muted, fontSize = 12.sp)
         Spacer(Modifier.height(30.dp))
     }
     if (showCWarning) {
