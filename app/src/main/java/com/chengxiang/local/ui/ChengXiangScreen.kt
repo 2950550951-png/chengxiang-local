@@ -82,8 +82,9 @@ fun ChengXiangScreen() {
     var model by remember { mutableStateOf(ModelCatalog.models.first()) }
     var scale by remember { mutableIntStateOf(2) }
     val cModel = remember(scale, mode, modelTick, model) {
-        if (mode == "C") ModelRepository.findModel(context, model, scale) else null
+        ModelRepository.findModel(context, model, scale)
     }
+    val modelReady = cModel != null
     var sharpen by remember { mutableFloatStateOf(20f) }
     var denoise by remember { mutableFloatStateOf(16f) }
     var detail by remember { mutableFloatStateOf(26f) }
@@ -453,8 +454,14 @@ fun ChengXiangScreen() {
             }
         }
         Spacer(Modifier.height(4.dp))
-        Text("${model.domain} · 原生 ${model.nativeScale}x · 约 ${model.sizeMb}MB · ${model.note}",
-            color = Muted, fontSize = 10.sp)
+        Text("${model.domain} · 原生 ${model.nativeScale}x · 约 ${model.sizeMb}MB · ${if (modelReady) "已下载" else "未下载"} · ${model.note}",
+            color = if (modelReady) Amber else Muted, fontSize = 10.sp)
+        if (mode == "A") {
+            Spacer(Modifier.height(4.dp))
+            Text(tr("A 模式不跑模型，点这里切到 C 才会用到该模型", "A does not use models — tap to switch to C"),
+                color = Color(0xFFE18374), fontSize = 10.sp,
+                modifier = Modifier.clickable { mode = "C" })
+        }
         Spacer(Modifier.height(8.dp))
         Text(tr("防崩坏：不做生成式人脸、不自动调色；锐化受局部极值夹紧。C 模式人脸特写建议切 A。", "Safety: no generative faces, no auto color; sharpening is headroom-clamped. Use A for face close-ups in C."),
             color = Muted, fontSize = 10.sp)
