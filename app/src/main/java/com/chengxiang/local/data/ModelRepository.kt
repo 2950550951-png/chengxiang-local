@@ -28,6 +28,7 @@ object ModelRepository {
         val p = File(dir, "model.param")
         val b = File(dir, "model.bin")
         if (!p.exists() || !b.exists() || p.length() < 1024 || b.length() < 1024) return null
+        if (p.length() + b.length() < spec.sizeMb * MB * 7 / 10) return null
         return NcnnModel(spec.label, p.absolutePath, b.absolutePath, scale,
             spec.inputName, spec.outputName, spec.nativeScale)
     }
@@ -54,7 +55,7 @@ object ModelRepository {
             dir.mkdirs()
             val p = File(dir, "model.param")
             val b = File(dir, "model.bin")
-            if (p.length() > 1024 && b.length() > 1024) {
+            if (p.length() + b.length() >= spec.sizeMb * MB * 7 / 10) {
                 onProgress(100, p.length() + b.length(), p.length() + b.length())
                 return@withContext 1
             }
@@ -89,6 +90,7 @@ object ModelRepository {
                     if (!tmp.renameTo(dst)) error("模型文件保存失败")
                 }
             }
+            if (done < spec.sizeMb * MB * 6 / 10) error("模型文件不完整，请重试")
             onProgress(100, done, expected)
             1
         }

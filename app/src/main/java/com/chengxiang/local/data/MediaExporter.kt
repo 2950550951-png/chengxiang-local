@@ -2,6 +2,7 @@ package com.chengxiang.local.data
 
 import android.content.ContentValues
 import android.content.Context
+import android.media.MediaMetadataRetriever
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Environment
@@ -25,6 +26,19 @@ object MediaExporter {
             // DCIM is indexed by the ColorOS gallery for videos; Pictures works for photos.
             val relative = (if (isVideo) Environment.DIRECTORY_DCIM else Environment.DIRECTORY_PICTURES) + "/澄像"
             val now = System.currentTimeMillis()
+            var durationMs = 0L
+            var videoW = 0
+            var videoH = 0
+            if (isVideo) {
+                runCatching {
+                    val r = MediaMetadataRetriever()
+                    r.setDataSource(file.absolutePath)
+                    durationMs = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                    videoW = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+                    videoH = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+                    r.release()
+                }
+            }
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
                 put(MediaStore.MediaColumns.MIME_TYPE, mime)

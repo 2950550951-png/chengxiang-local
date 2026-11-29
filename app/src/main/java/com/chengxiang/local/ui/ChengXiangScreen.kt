@@ -88,7 +88,7 @@ fun ChengXiangScreen() {
     var grain by remember { mutableFloatStateOf(0f) }
     var faceProtect by remember { mutableStateOf(true) }
     var stabilize by remember { mutableStateOf(true) }
-    var temporal by remember { mutableStateOf(true) }
+    var temporal by remember { mutableStateOf(false) }
     var preDownscale by remember { mutableStateOf(false) }
     var focusFix by remember { mutableStateOf(false) }
     var showCWarning by remember { mutableStateOf(false) }
@@ -173,10 +173,10 @@ fun ChengXiangScreen() {
             }
         }
         Spacer(Modifier.height(8.dp))
-        Text(if (mode == "C") tr("C 模式警告：逐帧 AI 处理慢、发热大，2K60 目标不保证实时；建议短片段。",
-                "C warning: per-frame AI is slow/hot; 2K60 is not realtime. Use short clips.")
-            else tr("A 模式：本地防抖/时序处理，适合长视频。不自动切换，完全由你手动选择。",
-                "A: local stabilization/temporal; for long videos. Manual selection only."),
+        Text(if (mode == "C") tr("C 模式：模型逐帧推理，画质优先；慢/热，2K60 不是实时。",
+                "C: per-frame model inference, quality first; slow/hot, 2K60 not realtime.")
+            else tr("A 模式：仅本地防抖/硬件编码，不做模型增强；模型和画质参数在 C 才生效。",
+                "A: local stabilization/hardware encode only; models/quality apply in C."),
             color = if (mode == "C") Color(0xFFE18374) else Muted, fontSize = 11.sp)
         Spacer(Modifier.height(14.dp))
         Box(Modifier.fillMaxWidth().height(300.dp).clip(RoundedCornerShape(18.dp))
@@ -263,7 +263,7 @@ fun ChengXiangScreen() {
                             output = file
                             outputUri = MediaExporter.export(context, file,
                                 "CX_${System.currentTimeMillis()}.mp4", "video/mp4")
-                            status = "视频已导出到 Movies/澄像"
+                            status = "视频已导出到 DCIM/澄像"
                         } else {
                             val file = engine.enhance(imageUri!!, scale, sharpen, denoise, detail, format, quality,
                                 mode = mode, ncnnModel = cModel, chroma = chroma, artifact = artifact,

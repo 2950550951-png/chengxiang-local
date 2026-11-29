@@ -207,7 +207,7 @@ class VideoProcessor(private val context: Context) {
                                 val blended = Bitmap.createBitmap(processed.width, processed.height, Bitmap.Config.ARGB_8888)
                                 val c = Canvas(blended)
                                 c.drawBitmap(prevProc!!, 0f, 0f, null)
-                                val p = android.graphics.Paint().apply { alpha = 45 }
+                                val p = android.graphics.Paint().apply { alpha = 18 }
                                 c.drawBitmap(processed, 0f, 0f, p)
                                 processed.recycle()
                                 prevProc?.recycle()
