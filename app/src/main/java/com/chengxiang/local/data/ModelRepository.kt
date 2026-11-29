@@ -69,13 +69,20 @@ object ModelRepository {
             val files = listOf(spec.paramUrl to p, spec.binUrl to b)
             for ((url, dst) in files) {
                 if (url == null) error("模型文件地址缺失")
-                val req = Request.Builder().url(url).header("User-Agent", "ChengXiang-Android").build()
+                val tmp = File(dir, dst.name + ".part")
+                var offset = if (tmp.exists()) tmp.length() else 0L
+                if (dst.exists() && dst.length() > 1024) { done += dst.length(); continue }
+                val req = Request.Builder().url(url)
+                    .header("User-Agent", "ChengXiang-Android")
+                    .apply { if (offset > 0) header("Range", "bytes=$offset-") }
+                    .build()
                 client.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) error("模型下载失败 HTTP ${resp.code}")
                     val body = resp.body ?: error("模型响应为空")
-                    val tmp = File(dir, dst.name + ".part")
+                    // If a Range request is ignored, restart this file cleanly.
+                    if (offset > 0 && resp.code != 206) { tmp.delete(); offset = 0 }
                     body.byteStream().use { input ->
-                        tmp.outputStream().use { out ->
+                        java.io.FileOutputStream(tmp, offset > 0).use { out ->
                             val buf = ByteArray(64 * 1024)
                             while (true) {
                                 val n = input.read(buf)
