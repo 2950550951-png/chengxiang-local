@@ -4,6 +4,8 @@ import android.Manifest
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
+import android.content.ClipData
+import android.content.ClipboardManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -373,6 +375,17 @@ fun ChengXiangScreen() {
             color = if (running) Amber else Muted, fontSize = 12.sp)
         if (lastReport.isNotBlank() && !running) {
             Text(lastReport, color = Muted, fontSize = 10.sp)
+        }
+        run {
+            val crash = java.io.File(context.filesDir, "last_crash.txt")
+            if (crash.exists()) {
+                TextButton(onClick = {
+                    val txt = runCatching { crash.readText() }.getOrElse { "读取失败" }
+                    val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    cm?.setPrimaryClip(ClipData.newPlainText("澄像崩溃日志", txt.takeLast(6000)))
+                    status = "崩溃日志已复制，请粘贴发给开发者"
+                }) { Text("复制上次崩溃日志", color = Color(0xFFE18374)) }
+            }
         }
         if (outputUri != null) {
             Spacer(Modifier.height(8.dp))
