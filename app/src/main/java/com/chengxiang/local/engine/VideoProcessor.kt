@@ -60,6 +60,8 @@ class VideoProcessor(private val context: Context) {
         val durationUs = if (vf.containsKey(MediaFormat.KEY_DURATION)) vf.getLong(MediaFormat.KEY_DURATION) else 0L
         var fps = if (vf.containsKey(MediaFormat.KEY_FRAME_RATE)) vf.getInteger(MediaFormat.KEY_FRAME_RATE) else 30
         if (fps <= 0) fps = 30
+        val sourceFps = fps
+        val targetFps = fps.coerceAtMost(60)
 
         val retriever = MediaMetadataRetriever()
         var rotation = 0
@@ -94,7 +96,7 @@ class VideoProcessor(private val context: Context) {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, colorFormat)
             val q = quality.coerceIn(60, 100) / 100f
             setInteger(MediaFormat.KEY_BIT_RATE, max(3_000_000, (outW.toLong() * outH * q * 6).toInt()))
-            setInteger(MediaFormat.KEY_FRAME_RATE, fps)
+            setInteger(MediaFormat.KEY_FRAME_RATE, targetFps)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
         }
         encoder.configure(ef, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
@@ -111,6 +113,7 @@ class VideoProcessor(private val context: Context) {
         var prevSmall: IntArray? = null
         var prevProc: Bitmap? = null
         var lastPts = 0L
+        var frameIndex = 0
         var decInDone = false
         var decOutDone = false
 
@@ -183,6 +186,12 @@ class VideoProcessor(private val context: Context) {
                 if (outIdx >= 0) {
                     val eos = (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
                     if (info.size > 0) {
+                        val thisFrame = frameIndex++
+                        if (sourceFps > 60 && thisFrame % 2 == 1 && !eos) {
+                            decoder.releaseOutputBuffer(outIdx, false)
+                            drainEncoder(false)
+                            continue
+                        }
                         val image = decoder.getOutputImage(outIdx)
                         if (image != null) {
                             var bmp = imageToBitmap(image)

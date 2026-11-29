@@ -3,6 +3,7 @@ package com.chengxiang.local.ui
 import android.Manifest
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -76,6 +77,7 @@ fun ChengXiangScreen() {
     var modelTick by remember { mutableIntStateOf(0) }
     var progress by remember { mutableIntStateOf(0) }
     var status by remember { mutableStateOf("从相册选择照片开始") }
+    var lastReport by remember { mutableStateOf("") }
     var model by remember { mutableStateOf(ModelCatalog.models.first()) }
     var scale by remember { mutableIntStateOf(2) }
     val cModel = remember(scale, mode, modelTick, model) {
@@ -284,6 +286,7 @@ fun ChengXiangScreen() {
                 processJob?.cancel()
                 running = true; output = null; outputUri = null
                 status = "已启动，准备解码..."
+                val startedAt = System.nanoTime()
                 processJob = scope.launch {
                     try {
                         if (mediaType == "video") {
@@ -299,6 +302,13 @@ fun ChengXiangScreen() {
                             output = file
                             outputUri = MediaExporter.export(context, file,
                                 "CX_${System.currentTimeMillis()}.mp4", "video/mp4")
+                            val seconds = (System.nanoTime() - startedAt) / 1_000_000_000.0
+                            val r = android.media.MediaMetadataRetriever()
+                            val w = runCatching { r.setDataSource(file.absolutePath); r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0 }.getOrDefault(0)
+                            val h = runCatching { r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0 }.getOrDefault(0)
+                            r.release()
+                            val thermal = (context.getSystemService(android.content.Context.POWER_SERVICE) as? PowerManager)?.currentThermalStatus ?: -1
+                            lastReport = "耗时 ${"%.1f".format(seconds)}s · ${w}x$h · $mode · ${cModel?.name ?: "local"} · 热状态 $thermal · ${Build.MODEL}"
                             if (thisRun == runId) status = "视频已导出到 DCIM/澄像"
                         } else {
                             val file = engine.enhance(imageUri!!, scale, sharpen, denoise, detail, format, quality,
@@ -311,6 +321,11 @@ fun ChengXiangScreen() {
                             val mime = when (format) { "png" -> "image/png"; "webp" -> "image/webp"; else -> "image/jpeg" }
                             outputUri = MediaExporter.export(context, file,
                                 "CX_${System.currentTimeMillis()}.$format", mime)
+                            val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                            android.graphics.BitmapFactory.decodeFile(file.absolutePath, opts)
+                            val seconds = (System.nanoTime() - startedAt) / 1_000_000_000.0
+                            val thermal = (context.getSystemService(android.content.Context.POWER_SERVICE) as? PowerManager)?.currentThermalStatus ?: -1
+                            lastReport = "耗时 ${"%.1f".format(seconds)}s · ${opts.outWidth}x${opts.outHeight} · $mode · ${cModel?.name ?: "local"} · 热状态 $thermal · ${Build.MODEL}"
                             if (thisRun == runId) status = "已导出到 Pictures/澄像"
                         }
                     } catch (t: Throwable) {
@@ -333,6 +348,9 @@ fun ChengXiangScreen() {
         }
         Text(if (running) "处理中 $progress% · $status" else status,
             color = if (running) Amber else Muted, fontSize = 12.sp)
+        if (lastReport.isNotBlank() && !running) {
+            Text(lastReport, color = Muted, fontSize = 10.sp)
+        }
         if (outputUri != null) {
             Spacer(Modifier.height(8.dp))
             TextButton(onClick = {
