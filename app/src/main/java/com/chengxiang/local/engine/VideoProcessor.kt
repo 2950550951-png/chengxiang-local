@@ -214,7 +214,8 @@ class VideoProcessor(private val context: Context) {
                 }
                 drainEncoder(false)
             }
-            onProgress(98, "编码收尾")
+            onProgress(95, "视频帧完成")
+            onProgress(96, "编码器收尾")
             var eosAttempts = 0
             while (true) {
                 val inIdx = encoder.dequeueInputBuffer(10000)
@@ -227,19 +228,32 @@ class VideoProcessor(private val context: Context) {
             }
             drainEncoder(true)
             if (audioMuxTrack >= 0 && audioFormat != null) {
-                onProgress(99, "封装音轨")
-                extractor.selectTrack(audioTrack)
-                extractor.seekTo(0, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
-                val ab = ByteBuffer.allocateDirect(512 * 1024)
-                while (true) {
-                    ab.clear()
-                    val n = extractor.readSampleData(ab, 0)
-                    if (n < 0) break
-                    val bi = MediaCodec.BufferInfo().apply {
-                        set(0, n, extractor.sampleTime, extractor.sampleFlags)
+                onProgress(97, "写入音轨")
+                val audioEx = MediaExtractor()
+                try {
+                    audioEx.setDataSource(context, uri, null)
+                    audioEx.selectTrack(audioTrack)
+                    val ab = ByteBuffer.allocateDirect(512 * 1024)
+                    var guard = 0
+                    var lastPts = Long.MIN_VALUE
+                    while (guard++ < 1_000_000) {
+                        ab.clear()
+                        val n = audioEx.readSampleData(ab, 0)
+                        if (n < 0) break
+                        val pts = audioEx.sampleTime
+                        if (pts == lastPts) {
+                            if (!audioEx.advance()) break
+                            continue
+                        }
+                        lastPts = pts
+                        val bi = MediaCodec.BufferInfo().apply {
+                            set(0, n, pts, audioEx.sampleFlags)
+                        }
+                        if (muxStarted) muxer.writeSampleData(audioMuxTrack, ab, bi)
+                        if (!audioEx.advance()) break
                     }
-                    if (muxStarted) muxer.writeSampleData(audioMuxTrack, ab, bi)
-                    extractor.advance()
+                } finally {
+                    audioEx.release()
                 }
             }
             onProgress(100, "完成")
