@@ -283,6 +283,7 @@ fun ChengXiangScreen() {
                 val thisRun = ++runId
                 processJob?.cancel()
                 running = true; output = null; outputUri = null
+                status = "已启动，准备解码..."
                 processJob = scope.launch {
                     try {
                         if (mediaType == "video") {
@@ -292,7 +293,7 @@ fun ChengXiangScreen() {
                                 grain = vGrain.toInt(), focusFix = focusFix, quality = vQuality,
                                 denoise = vDenoise.toInt(), artifact = vArtifact.toInt(),
                                 detail = vDetail.toInt(), sharpen = vSharpen.toInt()) { p, s ->
-                                progress = p; status = s
+                                scope.launch { if (thisRun == runId) { progress = p; status = s } }
                             }
                             if (thisRun != runId) { file.delete(); return@launch }
                             output = file
@@ -303,7 +304,7 @@ fun ChengXiangScreen() {
                             val file = engine.enhance(imageUri!!, scale, sharpen, denoise, detail, format, quality,
                                 mode = mode, ncnnModel = cModel, chroma = chroma, artifact = artifact,
                                 grain = grain, faceProtect = faceProtect, preDownscale = preDownscale) { p, s ->
-                                progress = p; status = s
+                                scope.launch { if (thisRun == runId) { progress = p; status = s } }
                             }
                             if (thisRun != runId) { file.delete(); return@launch }
                             output = file
