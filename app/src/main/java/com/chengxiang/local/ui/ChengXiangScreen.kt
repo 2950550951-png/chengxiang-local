@@ -236,7 +236,7 @@ fun ChengXiangScreen() {
                             output = file
                             outputUri = MediaExporter.export(context, file,
                                 "CX_${System.currentTimeMillis()}.mp4", "video/mp4")
-                            status = "视频已导出到相册 Movies/澄像"
+                            status = "视频已导出到 DCIM/澄像"
                         } else {
                             val file = engine.enhance(imageUri!!, scale, sharpen, denoise, detail, format, quality,
                                 mode = mode, ncnnModel = cModel, chroma = chroma, artifact = artifact,
@@ -247,7 +247,7 @@ fun ChengXiangScreen() {
                             val mime = when (format) { "png" -> "image/png"; "webp" -> "image/webp"; else -> "image/jpeg" }
                             outputUri = MediaExporter.export(context, file,
                                 "CX_${System.currentTimeMillis()}.$format", mime)
-                            status = "已导出到相册 Pictures/澄像"
+                            status = "已导出到 DCIM/澄像"
                         }
                     }.onFailure { status = it.message ?: "处理失败" }
                     running = false
@@ -269,18 +269,14 @@ fun ChengXiangScreen() {
                 }
                 context.startActivity(android.content.Intent.createChooser(intent, "分享澄像作品"))
             }) { Icon(Icons.Outlined.Share, null, tint = Amber); Text("分享结果", color = Amber) }
-        }
-        Spacer(Modifier.height(14.dp))
-        Text("模型", color = Amber, fontSize = 10.sp, letterSpacing = 2.sp)
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ModelCatalog.models.forEach { m ->
-                Text(m.label, color = if (model == m) Ink else Muted,
-                    modifier = Modifier.clip(RoundedCornerShape(8.dp))
-                        .background(if (model == m) Amber else Surface)
-                        .clickable {
-                            model = m; sharpen = m.sharpen; denoise = m.denoise; detail = m.detail
-                        }.padding(horizontal = 12.dp, vertical = 8.dp))
-            }
+            TextButton(onClick = {
+                val mime = context.contentResolver.getType(outputUri!!) ?: "image/jpeg"
+                val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+                    setDataAndType(outputUri, mime)
+                    addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                runCatching { context.startActivity(intent) }
+            }) { Text("打开结果", color = Amber) }
         }
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

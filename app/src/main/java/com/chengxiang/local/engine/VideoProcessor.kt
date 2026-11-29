@@ -187,11 +187,6 @@ class VideoProcessor(private val context: Context) {
                                 if (focused !== processed) processed.recycle()
                                 processed = focused
                             }
-                            if (mode == "C") {
-                                val adjusted = adjustFrame(processed, denoise, artifact, detail, sharpen)
-                                if (adjusted !== processed) processed.recycle()
-                                processed = adjusted
-                            }
                             if (prevProc != null && temporal) {
                                 val blended = Bitmap.createBitmap(processed.width, processed.height, Bitmap.Config.ARGB_8888)
                                 val c = Canvas(blended)
