@@ -99,6 +99,8 @@ fun ChengXiangScreen() {
     var vArtifact by remember { mutableFloatStateOf(12f) }
     var vGrain by remember { mutableFloatStateOf(0f) }
     var vQuality by remember { mutableIntStateOf(90) }
+    var english by remember { mutableStateOf(false) }
+    fun tr(zh: String, en: String) = if (english) en else zh
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { picked -> if (picked != null) { uri = picked; output = null; outputUri = null; status = "已从相册导入" } }
@@ -117,11 +119,16 @@ fun ChengXiangScreen() {
 
     Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding()
         .verticalScroll(rememberScrollState()).padding(16.dp)) {
-        Text("澄像", color = Ivory, fontFamily = FontFamily.Serif, fontSize = 30.sp, letterSpacing = 4.sp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("澄像", color = Ivory, fontFamily = FontFamily.Serif, fontSize = 30.sp, letterSpacing = 4.sp)
+            Spacer(Modifier.weight(1f))
+            Text(if (english) "中文" else "EN", color = Amber, fontSize = 12.sp,
+                modifier = Modifier.clickable { english = !english }.padding(8.dp))
+        }
         Text("CHENGXIANG · ON-DEVICE NCNN · v${BuildConfig.VERSION_NAME}", color = Amber, fontSize = 9.sp, letterSpacing = 2.sp)
         Spacer(Modifier.height(14.dp))
         Row(Modifier.clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = .05f)).padding(3.dp)) {
-            listOf("image" to "图片", "video" to "视频").forEach { (v, label) ->
+            listOf("image" to tr("图片", "Photo"), "video" to tr("视频", "Video")).forEach { (v, label) ->
                 Text(label, color = if (mediaType == v) Ink else Muted,
                     modifier = Modifier.clip(RoundedCornerShape(7.dp))
                         .background(if (mediaType == v) Amber else Color.Transparent)
@@ -130,13 +137,13 @@ fun ChengXiangScreen() {
         }
         Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("A" to "稳定模式", "C" to "逐帧 NCNN").forEach { (v, label) ->
+            listOf("A" to tr("稳定模式", "Stable"), "C" to tr("逐帧 NCNN", "Frame NCNN")).forEach { (v, label) ->
                 Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
                     .background(if (mode == v) Amber.copy(alpha = .12f) else Color.White.copy(alpha = .03f))
                     .border(1.dp, if (mode == v) Amber.copy(alpha = .5f) else Color.White.copy(alpha = .08f),
                         RoundedCornerShape(12.dp)).clickable { mode = v }.padding(12.dp)) {
                     Text(label, color = if (mode == v) Amber else Ivory, fontWeight = FontWeight.SemiBold)
-                    Text(if (v == "A") "硬件编码 · 稳定/快" else "画质优先 · 慢/发热", color = Muted, fontSize = 10.sp)
+                    Text(if (v == "A") tr("硬件编码 · 稳定/快", "Hardware · stable/fast") else tr("画质优先 · 慢/发热", "Quality · slow/hot"), color = Muted, fontSize = 10.sp)
                 }
             }
         }
@@ -166,8 +173,10 @@ fun ChengXiangScreen() {
             }
         }
         Spacer(Modifier.height(8.dp))
-        Text(if (mode == "C") "C 模式警告：逐帧 AI 处理慢、发热大，2K60 目标不保证实时；建议短片段。"
-            else "A 模式：本地防抖/时序处理，适合长视频。不自动切换，完全由你手动选择。",
+        Text(if (mode == "C") tr("C 模式警告：逐帧 AI 处理慢、发热大，2K60 目标不保证实时；建议短片段。",
+                "C warning: per-frame AI is slow/hot; 2K60 is not realtime. Use short clips.")
+            else tr("A 模式：本地防抖/时序处理，适合长视频。不自动切换，完全由你手动选择。",
+                "A: local stabilization/temporal; for long videos. Manual selection only."),
             color = if (mode == "C") Color(0xFFE18374) else Muted, fontSize = 11.sp)
         Spacer(Modifier.height(14.dp))
         Box(Modifier.fillMaxWidth().height(300.dp).clip(RoundedCornerShape(18.dp))
@@ -175,24 +184,24 @@ fun ChengXiangScreen() {
             contentAlignment = Alignment.Center) {
             if (mediaType == "video") {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(if (videoUri == null) "本地视频 A/C 引擎" else "视频已导入", color = Ivory, fontSize = 20.sp)
+                    Text(if (videoUri == null) tr("本地视频 A/C 引擎", "Local video A/C engine") else tr("视频已导入", "Video imported"), color = Ivory, fontSize = 20.sp)
                     Spacer(Modifier.height(6.dp))
-                    Text(if (videoUri == null) "短视频优先 · 2K 输出上限 · 手动选择 A/C" else videoUri!!.lastPathSegment ?: "视频", color = Muted, fontSize = 12.sp)
+                    Text(if (videoUri == null) tr("短视频优先 · 2K 输出上限 · 手动选择 A/C", "Short clips · 2K output cap · manual A/C") else videoUri!!.lastPathSegment ?: tr("视频", "Video"), color = Muted, fontSize = 12.sp)
                     Spacer(Modifier.height(14.dp))
                     Button(onClick = { videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) },
                         colors = ButtonDefaults.buttonColors(containerColor = Amber)) {
-                        Icon(Icons.Outlined.Add, null, tint = Ink); Spacer(Modifier.width(6.dp)); Text("导入视频", color = Ink)
+                        Icon(Icons.Outlined.Add, null, tint = Ink); Spacer(Modifier.width(6.dp)); Text(tr("导入视频", "Import video"), color = Ink)
                     }
                 }
             } else if (uri == null) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("只从系统相册导入", color = Ivory, fontSize = 20.sp)
+                    Text(tr("只从系统相册导入", "Import from system gallery only"), color = Ivory, fontSize = 20.sp)
                     Spacer(Modifier.height(6.dp))
-                    Text("不申请全盘权限，不读取文件管理器", color = Muted, fontSize = 12.sp)
+                    Text(tr("不申请全盘权限，不读取文件管理器", "No all-files access, no file manager scanning"), color = Muted, fontSize = 12.sp)
                     Spacer(Modifier.height(14.dp))
                     Button(onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                         colors = ButtonDefaults.buttonColors(containerColor = Amber)) {
-                        Icon(Icons.Outlined.Add, null, tint = Ink); Spacer(Modifier.width(6.dp)); Text("导入照片", color = Ink)
+                        Icon(Icons.Outlined.Add, null, tint = Ink); Spacer(Modifier.width(6.dp)); Text(tr("导入照片", "Import photo"), color = Ink)
                     }
                 }
             } else {
@@ -225,7 +234,7 @@ fun ChengXiangScreen() {
                 else videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
             }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Surface)) {
                 Icon(Icons.Outlined.FolderOpen, null, tint = Ivory); Spacer(Modifier.width(6.dp))
-                Text("从相册导入", color = Ivory)
+                Text(tr("从相册导入", "Import from gallery"), color = Ivory)
             }
             Button(onClick = {
                 val imageUri = uri
@@ -274,7 +283,7 @@ fun ChengXiangScreen() {
                 enabled = !running,
                 colors = ButtonDefaults.buttonColors(containerColor = Amber)) {
                 Icon(Icons.Rounded.AutoAwesome, null, tint = Ink); Spacer(Modifier.width(6.dp))
-                Text(if (running) "$progress%" else "开始修复", color = Ink)
+                Text(if (running) "$progress%" else tr("开始修复", "Start"), color = Ink)
             }
         }
         if (outputUri != null) {
@@ -286,7 +295,7 @@ fun ChengXiangScreen() {
                     addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
                 context.startActivity(android.content.Intent.createChooser(intent, "分享澄像作品"))
-            }) { Icon(Icons.Outlined.Share, null, tint = Amber); Text("分享结果", color = Amber) }
+            }) { Icon(Icons.Outlined.Share, null, tint = Amber); Text(tr("分享结果", "Share"), color = Amber) }
             TextButton(onClick = {
                 val mime = context.contentResolver.getType(outputUri!!) ?: "image/jpeg"
                 val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
@@ -294,7 +303,7 @@ fun ChengXiangScreen() {
                     addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
                 runCatching { context.startActivity(intent) }
-            }) { Text("打开结果", color = Amber) }
+            }) { Text(tr("打开结果", "Open"), color = Amber) }
         }
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -306,23 +315,23 @@ fun ChengXiangScreen() {
         }
         Spacer(Modifier.height(10.dp))
         if (mediaType == "image") {
-            SliderRow("锐化", sharpen, 0f, 100f) { sharpen = it }
-            SliderRow("亮度降噪", denoise, 0f, 100f) { denoise = it }
-            SliderRow("细节恢复", detail, 0f, 100f) { detail = it }
-            SliderRow("色彩降噪", chroma, 0f, 100f) { chroma = it }
-            SliderRow("压缩还原", artifact, 0f, 100f) { artifact = it }
-            SliderRow("胶片颗粒", grain, 0f, 100f) { grain = it }
+            SliderRow(tr("锐化", "Sharpen"), sharpen, 0f, 100f) { sharpen = it }
+            SliderRow(tr("亮度降噪", "Luma denoise"), denoise, 0f, 100f) { denoise = it }
+            SliderRow(tr("细节恢复", "Detail"), detail, 0f, 100f) { detail = it }
+            SliderRow(tr("色彩降噪", "Chroma denoise"), chroma, 0f, 100f) { chroma = it }
+            SliderRow(tr("压缩还原", "Deblock"), artifact, 0f, 100f) { artifact = it }
+            SliderRow(tr("胶片颗粒", "Grain"), grain, 0f, 100f) { grain = it }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("人脸保护（降噪/锐化降权，不磨皮）", color = Ivory, fontSize = 12.sp)
+                Text(tr("人脸保护（降噪/锐化降权，不磨皮）", "Face guard (reduce sharpening/denoise, no smoothing)"), color = Ivory, fontSize = 12.sp)
                 Spacer(Modifier.weight(1f))
                 Switch(checked = faceProtect, onCheckedChange = { faceProtect = it })
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("预降采样（仅大图）", color = Ivory, fontSize = 12.sp)
+                Text(tr("预降采样（仅大图）", "Pre-downscale (large photos)"), color = Ivory, fontSize = 12.sp)
                 Spacer(Modifier.weight(1f))
                 Switch(checked = preDownscale, onCheckedChange = { preDownscale = it })
             }
-            SliderRow("图片质量", quality.toFloat(), 60f, 100f) { quality = it.toInt() }
+            SliderRow(tr("图片质量", "Photo quality"), quality.toFloat(), 60f, 100f) { quality = it.toInt() }
             Spacer(Modifier.height(4.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("jpg", "png", "webp").forEach { f ->
@@ -332,33 +341,33 @@ fun ChengXiangScreen() {
                 }
             }
         } else {
-            Text("视频专用参数", color = Amber, fontSize = 10.sp, letterSpacing = 1.sp)
-            SliderRow("视频锐化", vSharpen, 0f, 100f) { vSharpen = it }
-            SliderRow("视频降噪", vDenoise, 0f, 100f) { vDenoise = it }
-            SliderRow("视频细节", vDetail, 0f, 100f) { vDetail = it }
-            SliderRow("视频去块", vArtifact, 0f, 100f) { vArtifact = it }
-            SliderRow("视频颗粒", vGrain, 0f, 100f) { vGrain = it }
+            Text(tr("视频专用参数", "Video settings"), color = Amber, fontSize = 10.sp, letterSpacing = 1.sp)
+            SliderRow(tr("视频锐化", "Video sharpen"), vSharpen, 0f, 100f) { vSharpen = it }
+            SliderRow(tr("视频降噪", "Video denoise"), vDenoise, 0f, 100f) { vDenoise = it }
+            SliderRow(tr("视频细节", "Video detail"), vDetail, 0f, 100f) { vDetail = it }
+            SliderRow(tr("视频去块", "Video deblock"), vArtifact, 0f, 100f) { vArtifact = it }
+            SliderRow(tr("视频颗粒", "Video grain"), vGrain, 0f, 100f) { vGrain = it }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("视频防抖（平移裁切）", color = Ivory, fontSize = 12.sp)
+                Text(tr("视频防抖（平移裁切）", "Video stabilization (crop)"), color = Ivory, fontSize = 12.sp)
                 Spacer(Modifier.weight(1f))
                 Switch(checked = stabilize, onCheckedChange = { stabilize = it })
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("视频帧间一致性", color = Ivory, fontSize = 12.sp)
+                Text(tr("视频帧间一致性", "Temporal consistency"), color = Ivory, fontSize = 12.sp)
                 Spacer(Modifier.weight(1f))
                 Switch(checked = temporal, onCheckedChange = { temporal = it })
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Focus Fix 对焦修复", color = Ivory, fontSize = 12.sp)
+                Text(tr("Focus Fix 对焦修复", "Focus Fix"), color = Ivory, fontSize = 12.sp)
                 Spacer(Modifier.weight(1f))
                 Switch(checked = focusFix, onCheckedChange = { focusFix = it })
             }
-            SliderRow("视频质量", vQuality.toFloat(), 60f, 100f) { vQuality = it.toInt() }
+            SliderRow(tr("视频质量", "Video quality"), vQuality.toFloat(), 60f, 100f) { vQuality = it.toInt() }
             Text("A 模式：硬件防抖/编码，参数主要服务 C；C 模式逐帧 NCNN 才吃这些质量参数。",
                 color = Muted, fontSize = 10.sp)
         }
         Spacer(Modifier.height(12.dp))
-        Text("模型 / 领域", color = Amber, fontSize = 10.sp, letterSpacing = 2.sp)
+        Text(tr("模型 / 领域", "Model / domain"), color = Amber, fontSize = 10.sp, letterSpacing = 2.sp)
         Spacer(Modifier.height(6.dp))
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ModelCatalog.models.forEach { m ->
@@ -375,7 +384,7 @@ fun ChengXiangScreen() {
         Text("${model.domain} · 原生 ${model.nativeScale}x · 约 ${model.sizeMb}MB · ${model.note}",
             color = Muted, fontSize = 10.sp)
         Spacer(Modifier.height(8.dp))
-        Text("防崩坏：不做生成式人脸、不自动调色；锐化受局部极值夹紧。C 模式人脸特写建议切 A。",
+        Text(tr("防崩坏：不做生成式人脸、不自动调色；锐化受局部极值夹紧。C 模式人脸特写建议切 A。", "Safety: no generative faces, no auto color; sharpening is headroom-clamped. Use A for face close-ups in C."),
             color = Muted, fontSize = 10.sp)
         Spacer(Modifier.height(4.dp))
         Text(status, color = if (running) Amber else Muted, fontSize = 12.sp)
@@ -384,13 +393,13 @@ fun ChengXiangScreen() {
     if (showCWarning) {
         AlertDialog(
             onDismissRequest = { showCWarning = false },
-            title = { Text("启用 C 逐帧 NCNN？") },
-            text = { Text("C 模式会逐帧推理：很慢、发热大，2K60 不是实时；建议先用 5–10 秒短片段。A 模式是稳定快速路线。") },
+            title = { Text(tr("启用 C 逐帧 NCNN？", "Enable C Frame NCNN?")) },
+            text = { Text(tr("C 模式会逐帧推理：很慢、发热大，2K60 不是实时；建议先用 5–10 秒短片段。A 模式是稳定快速路线。", "C runs NCNN on every frame: slow/hot, 2K60 is not realtime. Test 5–10s clips first. A is the fast stable path.")) },
             confirmButton = {
-                TextButton(onClick = { mode = "C"; showCWarning = false }) { Text("仍要用 C") }
+                TextButton(onClick = { mode = "C"; showCWarning = false }) { Text(tr("仍要用 C", "Use C")) }
             },
             dismissButton = {
-                TextButton(onClick = { showCWarning = false }) { Text("改用 A") }
+                TextButton(onClick = { showCWarning = false }) { Text(tr("改用 A", "Use A")) }
             }
         )
     }
