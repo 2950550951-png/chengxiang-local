@@ -27,7 +27,7 @@ class LocalEngine(private val context: Context) {
         withContext(Dispatchers.Default) {
             onProgress(5, "解码原片")
             val src = decodeSampled(context, uri)
-            val maxTargetPixels = 48_000_000L
+            val maxTargetPixels = 16_000_000L
             var effectiveScale = scale
             while (src.width.toLong() * src.height * effectiveScale * effectiveScale > maxTargetPixels && effectiveScale > 1) {
                 effectiveScale--
@@ -209,7 +209,7 @@ class LocalEngine(private val context: Context) {
         context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) error("无法读取图片尺寸")
         var sample = 1
-        val maxInputPixels = 16_000_000L
+        val maxInputPixels = 8_000_000L
         while ((bounds.outWidth / sample).toLong() * (bounds.outHeight / sample) > maxInputPixels) {
             sample *= 2
         }
@@ -217,8 +217,12 @@ class LocalEngine(private val context: Context) {
             inSampleSize = sample
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }
-        return context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
-            ?: error("图片解码失败")
+        return try {
+            context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+                ?: error("图片解码失败")
+        } catch (e: OutOfMemoryError) {
+            error("图片过大，解码内存不足，请先裁剪或降低分辨率")
+        }
     }
 
     @Suppress("DEPRECATION")
