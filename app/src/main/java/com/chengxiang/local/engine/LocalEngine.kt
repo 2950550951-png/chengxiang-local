@@ -22,7 +22,7 @@ class LocalEngine(private val context: Context) {
                         ncnnModel: NcnnModel? = null, chroma: Float = 15f,
                         artifact: Float = 20f, grain: Float = 0f,
                         faceProtect: Boolean = true, preDownscale: Boolean = false,
-                        qualityOverride: Int = 94,
+                        qualityOverride: Int = 94, faceDetail: Boolean = false,
                         onProgress: (Int, String) -> Unit): File =
         withContext(Dispatchers.Default) {
             onProgress(5, "解码原片")
@@ -77,6 +77,7 @@ class LocalEngine(private val context: Context) {
             val safeSharpen = if (faceFound) sharpen * 0.55f else sharpen
             val safeDenoise = if (faceFound) denoise * 0.6f else denoise
             var sharpened = conservativeSharpen(denoised, safeSharpen / 100f, safeDenoise / 100f, detail / 100f)
+            if (faceDetail) sharpened = refineFaceDetail(sharpened)
             if (grain > 0f) sharpened = addGrain(sharpened, grain)
             if (sharpened.width != targetW || sharpened.height != targetH) {
                 val resized = Bitmap.createScaledBitmap(sharpened, targetW, targetH, true)
@@ -120,6 +121,69 @@ class LocalEngine(private val context: Context) {
     }
 
 
+
+
+    /** Local texture enhancement on detected faces; no generative face replacement. */
+    private fun refineFaceDetail(src: Bitmap): Bitmap {
+        val rects = findFaceRects(src)
+        if (rects.isEmpty()) return src
+        val result = src.copy(Bitmap.Config.ARGB_8888, true)
+        for (rect in rects) {
+            val pad = (rect.width() * 0.12f).toInt()
+            val left = (rect.left - pad).coerceAtLeast(0)
+            val top = (rect.top - pad).coerceAtLeast(0)
+            val right = (rect.right + pad).coerceAtMost(src.width)
+            val bottom = (rect.bottom + pad).coerceAtMost(src.height)
+            val w = right - left; val h = bottom - top
+            if (w < 24 || h < 24) continue
+            val crop = Bitmap.createBitmap(src, left, top, w, h)
+            val refined = conservativeSharpen(crop, 0.42f, 0.02f, 0.35f)
+            val overlay = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val oc = Canvas(overlay)
+            oc.drawBitmap(refined, 0f, 0f, null)
+            val mask = android.graphics.Paint().apply {
+                shader = android.graphics.RadialGradient(
+                    w / 2f, h / 2f, maxOf(w, h) * 0.55f,
+                    intArrayOf(0xFFFFFFFF.toInt(), 0xFFFFFFFF.toInt(), 0x00FFFFFF),
+                    floatArrayOf(0f, 0.65f, 1f), android.graphics.Shader.TileMode.CLAMP)
+                xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
+            }
+            oc.drawRect(0f, 0f, w.toFloat(), h.toFloat(), mask)
+            Canvas(result).drawBitmap(overlay, left.toFloat(), top.toFloat(), null)
+            refined.recycle(); overlay.recycle()
+        }
+        src.recycle()
+        return result
+    }
+
+    @Suppress("DEPRECATION")
+    private fun findFaceRects(src: Bitmap): List<android.graphics.Rect> {
+        return try {
+            val small = if (src.width > 512) Bitmap.createScaledBitmap(src,
+                (src.width * 512 / src.height).coerceAtLeast(1), 512, true) else src
+            val rgb = small.copy(Bitmap.Config.RGB_565, false)
+            val detector = android.media.FaceDetector(rgb.width, rgb.height, 8)
+            val faces = arrayOfNulls<android.media.FaceDetector.Face>(8)
+            val count = detector.findFaces(rgb, faces)
+            val sx = src.width.toFloat() / rgb.width
+            val sy = src.height.toFloat() / rgb.height
+            val out = ArrayList<android.graphics.Rect>()
+            for (i in 0 until count) {
+                val f = faces[i] ?: continue
+                val mid = android.graphics.PointF()
+                f.getMidPoint(mid)
+                val eye = f.eyesDistance()
+                val left = ((mid.x - eye * 1.85f) * sx).toInt().coerceAtLeast(0)
+                val top = ((mid.y - eye * 2.0f) * sy).toInt().coerceAtLeast(0)
+                val right = ((mid.x + eye * 1.85f) * sx).toInt().coerceAtMost(src.width)
+                val bottom = ((mid.y + eye * 2.2f) * sy).toInt().coerceAtMost(src.height)
+                if (right - left > 32 && bottom - top > 32) out.add(android.graphics.Rect(left, top, right, bottom))
+            }
+            if (small !== src) small.recycle()
+            rgb.recycle()
+            out
+        } catch (_: Exception) { emptyList() }
+    }
 
     @Suppress("DEPRECATION")
     private fun containsFace(src: Bitmap): Boolean {

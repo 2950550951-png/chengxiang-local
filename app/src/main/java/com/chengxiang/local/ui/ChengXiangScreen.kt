@@ -100,6 +100,7 @@ fun ChengXiangScreen() {
     var artifact by remember { mutableFloatStateOf(20f) }
     var grain by remember { mutableFloatStateOf(0f) }
     var faceProtect by remember { mutableStateOf(true) }
+    var faceDetail by remember { mutableStateOf(false) }
     var stabilize by remember { mutableStateOf(true) }
     var temporal by remember { mutableStateOf(false) }
     var runId by remember { mutableIntStateOf(0) }
@@ -217,7 +218,7 @@ fun ChengXiangScreen() {
                         model = ModelCatalog.models.first { it.id == "esrgan" }
                         sharpen = 65f; denoise = 8f; detail = 80f
                         chroma = 5f; artifact = 5f; grain = 0f
-                        faceProtect = false; quality = 100
+                        faceProtect = false; faceDetail = true; quality = 100
                         vSharpen = 55f; vDenoise = 8f; vDetail = 70f; vArtifact = 5f
                         vQuality = 100; temporal = false
                         status = "MAX: 需要先下载 Real-ESRGAN 模型；C 很慢/热，2K60 非实时"
@@ -334,7 +335,8 @@ fun ChengXiangScreen() {
                         } else {
                             val file = engine.enhance(imageUri!!, scale, sharpen, denoise, detail, format, quality,
                                 mode = mode, ncnnModel = cModel, chroma = chroma, artifact = artifact,
-                                grain = grain, faceProtect = faceProtect, preDownscale = preDownscale) { p, s ->
+                                grain = grain, faceProtect = faceProtect, preDownscale = preDownscale,
+                                faceDetail = faceDetail) { p, s ->
                                 scope.launch { if (thisRun == runId) { progress = p; status = s } }
                             }
                             if (thisRun != runId) { file.delete(); return@launch }
@@ -411,6 +413,11 @@ fun ChengXiangScreen() {
                 Text(tr("人脸保护（降噪/锐化降权，不磨皮）", "Face guard (reduce sharpening/denoise, no smoothing)"), color = Ivory, fontSize = 12.sp)
                 Spacer(Modifier.weight(1f))
                 Switch(checked = faceProtect, onCheckedChange = { faceProtect = it })
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(tr("Face Detail 局部纹理增强（非生成式）", "Face Detail (local texture, not generative)"), color = Ivory, fontSize = 12.sp)
+                Spacer(Modifier.weight(1f))
+                Switch(checked = faceDetail, onCheckedChange = { faceDetail = it })
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(tr("预降采样（仅大图）", "Pre-downscale (large photos)"), color = Ivory, fontSize = 12.sp)
