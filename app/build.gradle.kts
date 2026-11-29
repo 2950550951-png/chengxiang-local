@@ -12,10 +12,18 @@ android {
         minSdk = 29
         targetSdk = 35
         versionCode = 51
-        versionName = "0.62"
+        versionName = "0.63"
         ndkVersion = "27.0.12077973"
         ndk { abiFilters += listOf("arm64-v8a") }
         externalNativeBuild { cmake { arguments += "-DANDROID_STL=c++_shared" } }
+    }
+    signingConfigs {
+        create("release") {
+            storeFile = rootProject.file("keystore.jks")
+            storePassword = "chengxiang123"
+            keyAlias = "chengxiang"
+            keyPassword = "chengxiang123"
+        }
     }
     buildTypes {
         debug {
@@ -24,7 +32,7 @@ android {
         release {
             isMinifyEnabled = false
             isShrinkResources = false
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
             ndk { abiFilters.clear(); abiFilters += listOf("arm64-v8a"); debugSymbolLevel = "NONE" }
         }
     }
