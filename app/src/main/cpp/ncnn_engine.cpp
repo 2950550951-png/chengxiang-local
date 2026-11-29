@@ -110,15 +110,22 @@ Java_com_chengxiang_local_engine_NcnnEngine_nativeUpscale(
             ncnn::Mat unpacked;
             if (out.elempack != 1) ncnn::convert_packing(out, unpacked, 1);
             const ncnn::Mat& res = out.elempack == 1 ? out : unpacked;
+            // The model has a fixed native scale (e.g. Real-ESRGAN is 4x).
+            // The output bitmap may ask for a smaller target scale. Never
+            // allocate a full native 4x bitmap for a 2x request.
+            int native_scale = std::max(1, res.w / std::max(1, sw));
             int copy_w = tw * scale, copy_h = th * scale;
-            int cxo = (ox - sx0) * scale, cyo = (oy - sy0) * scale;
+            int base_nx = (ox - sx0) * native_scale;
+            int base_ny = (oy - sy0) * native_scale;
             for (int c = 0; c < 3; ++c) {
                 const float* row = res.channel(c);
                 for (int y = 0; y < copy_h; ++y) {
                     uint32_t* drow = dst + (size_t)(oy * scale + y) * out_stride + ox * scale;
-                    const float* srow = row + (size_t)(cyo + y) * res.w;
+                    int ny = base_ny + (y * native_scale) / std::max(1, scale);
+                    const float* srow = row + (size_t)ny * res.w;
                     for (int x = 0; x < copy_w; ++x) {
-                        float v = srow[cxo + x];
+                        int nx = base_nx + (x * native_scale) / std::max(1, scale);
+                        float v = srow[nx];
                         int iv = (int)std::lround(std::min(1.0f, std::max(0.0f, v)) * 255.0f);
                         if (c == 0) drow[x] = (drow[x] & 0xFF00FFFFu) | ((uint32_t)iv << 16) | 0xFF000000u;
                         else if (c == 1) drow[x] = (drow[x] & 0xFFFF00FFu) | ((uint32_t)iv << 8) | 0xFF000000u;

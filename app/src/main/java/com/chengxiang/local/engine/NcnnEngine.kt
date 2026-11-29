@@ -25,10 +25,9 @@ class NcnnEngine : AutoCloseable {
 
     fun upscale(input: Bitmap, scale: Int, tile: Int = 256): Bitmap? {
         if (handle == 0L) return null
-        val s = nativeScale
-        val output = Bitmap.createBitmap(input.width * s, input.height * s, Bitmap.Config.ARGB_8888)
+        val output = Bitmap.createBitmap(input.width * scale, input.height * scale, Bitmap.Config.ARGB_8888)
         output.eraseColor(android.graphics.Color.BLACK)
-        val ok = nativeUpscale(handle, input, output, s, tile)
+        val ok = nativeUpscale(handle, input, output, scale, tile)
         return if (ok) output else { output.recycle(); null }
     }
 
