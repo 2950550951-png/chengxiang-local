@@ -22,7 +22,8 @@ object MediaExporter {
             val isVideo = mime.startsWith("video/")
             val collection = if (isVideo) MediaStore.Video.Media.EXTERNAL_CONTENT_URI
             else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-            val relative = (if (isVideo) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_PICTURES) + "/澄像"
+            // DCIM is indexed by the ColorOS gallery for videos; Pictures works for photos.
+            val relative = (if (isVideo) Environment.DIRECTORY_DCIM else Environment.DIRECTORY_PICTURES) + "/澄像"
             val now = System.currentTimeMillis()
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
@@ -41,6 +42,7 @@ object MediaExporter {
                 val done = ContentValues().apply {
                     put(MediaStore.MediaColumns.IS_PENDING, 0)
                     put(MediaStore.MediaColumns.DATE_MODIFIED, System.currentTimeMillis() / 1000)
+                    if (isVideo) put(MediaStore.Video.Media.DATE_TAKEN, System.currentTimeMillis())
                 }
                 resolver.update(uri, done, null, null)
                 resolver.notifyChange(uri, null)

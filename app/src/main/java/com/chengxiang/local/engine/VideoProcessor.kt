@@ -103,6 +103,7 @@ class VideoProcessor(private val context: Context) {
         val audioMuxTrack = if (audioTrack >= 0 && audioFormat != null) muxer.addTrack(audioFormat!!) else -1
         var videoMuxTrack = -1
         var muxStarted = false
+        var muxFinalized = false
         val ncnn = if (mode == "C" && ncnnModel != null) NcnnEngine().also {
             if (!it.open(ncnnModel, gpu = true, threads = 4)) { it.close(); error("NCNN 模型启动失败") }
         } else null
@@ -271,6 +272,20 @@ class VideoProcessor(private val context: Context) {
                     audioEx.release()
                 }
             }
+            if (!muxStarted) error("视频编码器没有产生视频轨道")
+            muxer.stop()
+            muxFinalized = true
+            if (outFile.length() < 1024) error("视频文件为空")
+            val retriever = MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(outFile.absolutePath)
+                val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+                val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+                if (duration <= 0 || width <= 0 || height <= 0) error("视频封装校验失败，请重试")
+            } finally {
+                retriever.release()
+            }
             onProgress(100, "完成")
             outFile
         } finally {
@@ -278,7 +293,7 @@ class VideoProcessor(private val context: Context) {
             try { decoder.release() } catch (_: Exception) {}
             try { encoder.stop() } catch (_: Exception) {}
             try { encoder.release() } catch (_: Exception) {}
-            try { if (muxStarted) muxer.stop() } catch (_: Exception) {}
+            try { if (muxStarted && !muxFinalized) muxer.stop() } catch (_: Exception) {}
             try { muxer.release() } catch (_: Exception) {}
             try { extractor.release() } catch (_: Exception) {}
             prevProc?.recycle(); ncnn?.close()
