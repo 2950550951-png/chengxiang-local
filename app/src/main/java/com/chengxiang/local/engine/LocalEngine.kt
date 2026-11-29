@@ -40,8 +40,12 @@ class LocalEngine(private val context: Context) {
                 val engine = NcnnEngine()
                 val ok = engine.open(ncnnModel, gpu = true, threads = 4)
                 if (ok) {
-                    val up = engine.upscale(src, scale, tile = 256)
-                    if (up != null) { working = up; if (up !== src) src.recycle() }
+                    val sourceForNcnn = working
+                    val up = engine.upscale(sourceForNcnn, scale, tile = 256)
+                    if (up != null) {
+                        if (sourceForNcnn !== src) sourceForNcnn.recycle()
+                        working = up
+                    }
                 }
                 engine.close()
                 if (working === src) onProgress(30, "NCNN 不可用，回退本地基线")

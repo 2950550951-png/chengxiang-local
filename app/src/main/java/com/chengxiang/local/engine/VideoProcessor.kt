@@ -174,8 +174,13 @@ class VideoProcessor(private val context: Context) {
                             bmp = stabilize(bmp, prevSmall, stabilize) { prevSmall = it }
                             var processed = if (ncnn != null) {
                                 val up = ncnn.upscale(bmp, scale, 256)
-                                if (up != null) { if (up !== bmp) bmp.recycle(); up }
-                                else scaleBitmap(bmp, outW, outH)
+                                if (up != null) {
+                                    bmp.recycle()
+                                    if (up.width != outW || up.height != outH) {
+                                        val resized = Bitmap.createScaledBitmap(up, outW, outH, true)
+                                        up.recycle(); resized
+                                    } else up
+                                } else scaleBitmap(bmp, outW, outH)
                             } else scaleBitmap(bmp, outW, outH)
                             if (focusFix) {
                                 val focused = focusFrame(processed)

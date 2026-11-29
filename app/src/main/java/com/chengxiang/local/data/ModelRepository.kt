@@ -7,15 +7,32 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
+import java.util.concurrent.TimeUnit
 import java.util.zip.ZipInputStream
 
 object ModelRepository {
     const val PACK_URL =
         "https://github.com/nihui/realcugan-ncnn-vulkan/releases/download/20220728/realcugan-ncnn-vulkan-20220728-windows.zip"
+    private const val MB = 1024L * 1024L
 
     fun modelRoot(context: Context): File = File(context.filesDir, "models/realcugan")
+    fun modelDir(context: Context, spec: ModelSpec): File = File(context.filesDir, "models/${spec.id}")
 
-    fun findModel(context: Context, scale: Int, denoise: Boolean): NcnnModel? {
+    fun findModel(context: Context, spec: ModelSpec, scale: Int): NcnnModel? {
+        if (spec.usesCuganPack) {
+            val m = findCugan(context, scale, spec.preferDenoise) ?: return null
+            return m.copy(name = spec.label, inputName = "in0", outputName = "out0",
+                nativeScale = m.scale)
+        }
+        val dir = modelDir(context, spec)
+        val p = File(dir, "model.param")
+        val b = File(dir, "model.bin")
+        if (!p.exists() || !b.exists() || p.length() < 1024 || b.length() < 1024) return null
+        return NcnnModel(spec.label, p.absolutePath, b.absolutePath, scale,
+            spec.inputName, spec.outputName, spec.nativeScale)
+    }
+
+    private fun findCugan(context: Context, scale: Int, denoise: Boolean): NcnnModel? {
         val root = modelRoot(context)
         val params = root.walkTopDown().filter { it.extension == "param" }.toList()
         val wanted = params.filter {
@@ -25,66 +42,104 @@ object ModelRepository {
         val p = wanted.firstOrNull() ?: return null
         val b = File(p.parentFile, p.nameWithoutExtension + ".bin")
         if (!b.exists()) return null
-        return NcnnModel(p.nameWithoutExtension, p.absolutePath, b.absolutePath, scale)
+        return NcnnModel(p.nameWithoutExtension, p.absolutePath, b.absolutePath, scale,
+            "in0", "out0", scale)
     }
 
-    suspend fun download(context: Context, onProgress: (Int, Long, Long) -> Unit): Int = withContext(Dispatchers.IO) {
-        val root = modelRoot(context)
-        root.mkdirs()
-        val client = OkHttpClient.Builder()
-            .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
-            .readTimeout(180, java.util.concurrent.TimeUnit.SECONDS)
-            .build()
-        val req = Request.Builder().url(PACK_URL)
-            .header("User-Agent", "ChengXiang-Android")
-            .build()
-        val zipFile = File(context.cacheDir, "realcugan-models.zip")
-        if (zipFile.exists()) zipFile.delete()
-        onProgress(0, 0L, 0L)
-        var downloaded = 0L
-        var totalSize = 0L
-        client.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) error("模型下载失败 HTTP ${resp.code}")
-            val body = resp.body ?: error("模型包响应为空")
-            val total = body.contentLength()
-            totalSize = total
-            val expected = if (total > 0) total else 48L * 1024 * 1024
-            var read = 0L
+    suspend fun downloadSpec(context: Context, spec: ModelSpec,
+                             onProgress: (Int, Long, Long) -> Unit): Int =
+        withContext(Dispatchers.IO) {
+            if (spec.usesCuganPack) return@withContext download(context, onProgress)
+            val dir = modelDir(context, spec)
+            dir.mkdirs()
+            val p = File(dir, "model.param")
+            val b = File(dir, "model.bin")
+            if (p.length() > 1024 && b.length() > 1024) {
+                onProgress(100, p.length() + b.length(), p.length() + b.length())
+                return@withContext 1
+            }
+            val client = OkHttpClient.Builder()
+                .connectTimeout(30, TimeUnit.SECONDS)
+                .readTimeout(180, TimeUnit.SECONDS)
+                .build()
+            val expected = spec.sizeMb * MB
+            var done = 0L
             var lastPct = -1
-            body.byteStream().use { input ->
-                zipFile.outputStream().use { out ->
-                    val buf = ByteArray(64 * 1024)
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        out.write(buf, 0, n)
-                        read += n
-                        val pct = ((read * 80) / expected).toInt().coerceIn(0, 80)
-                        if (pct != lastPct) { lastPct = pct; onProgress(pct, read, total) }
+            val files = listOf(spec.paramUrl to p, spec.binUrl to b)
+            for ((url, dst) in files) {
+                if (url == null) error("模型文件地址缺失")
+                val req = Request.Builder().url(url).header("User-Agent", "ChengXiang-Android").build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) error("模型下载失败 HTTP ${resp.code}")
+                    val body = resp.body ?: error("模型响应为空")
+                    val tmp = File(dir, dst.name + ".part")
+                    body.byteStream().use { input ->
+                        tmp.outputStream().use { out ->
+                            val buf = ByteArray(64 * 1024)
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n < 0) break
+                                out.write(buf, 0, n); done += n
+                                val pct = ((done * 95) / expected).toInt().coerceIn(0, 95)
+                                if (pct != lastPct) { lastPct = pct; onProgress(pct, done, expected) }
+                            }
+                        }
+                    }
+                    if (tmp.length() < 1024) error("模型文件下载不完整")
+                    if (!tmp.renameTo(dst)) error("模型文件保存失败")
+                }
+            }
+            onProgress(100, done, expected)
+            1
+        }
+
+    /** Real-CUGAN pack: download ZIP, verify, then extract models-se entries. */
+    suspend fun download(context: Context, onProgress: (Int, Long, Long) -> Unit): Int =
+        withContext(Dispatchers.IO) {
+            val root = modelRoot(context); root.mkdirs()
+            val client = OkHttpClient.Builder()
+                .connectTimeout(30, TimeUnit.SECONDS).readTimeout(180, TimeUnit.SECONDS).build()
+            val req = Request.Builder().url(PACK_URL)
+                .header("User-Agent", "ChengXiang-Android").build()
+            val zipFile = File(context.cacheDir, "realcugan-models.zip")
+            if (zipFile.exists()) zipFile.delete()
+            onProgress(0, 0L, 0L)
+            var downloaded = 0L
+            var totalSize = 0L
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) error("模型下载失败 HTTP ${resp.code}")
+                val body = resp.body ?: error("模型包响应为空")
+                val total = body.contentLength(); totalSize = total
+                val expected = if (total > 0) total else 48L * MB
+                var read = 0L; var lastPct = -1
+                body.byteStream().use { input ->
+                    zipFile.outputStream().use { out ->
+                        val buf = ByteArray(64 * 1024)
+                        while (true) {
+                            val n = input.read(buf); if (n < 0) break
+                            out.write(buf, 0, n); read += n
+                            val pct = ((read * 80) / expected).toInt().coerceIn(0, 80)
+                            if (pct != lastPct) { lastPct = pct; onProgress(pct, read, total) }
+                        }
+                    }
+                }
+                if (read < 1024) error("模型包下载不足，请重试")
+                if (total > 0 && read < total) error("模型包下载不完整：$read/$total")
+                downloaded = read
+            }
+            onProgress(82, downloaded, totalSize)
+            var params = 0
+            ZipInputStream(java.io.BufferedInputStream(zipFile.inputStream())).use { zip ->
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    val name = entry.name
+                    if ((name.endsWith(".param") || name.endsWith(".bin")) && name.contains("models-se/")) {
+                        val dst = File(root, File(name).name)
+                        dst.outputStream().use { out -> zip.copyTo(out, 64 * 1024) }
+                        if (dst.extension == "param") params++
                     }
                 }
             }
-            if (read < 1024) error("模型包下载不足，请重试")
-            if (total > 0 && read < total) error("模型包下载不完整：$read/$total")
-            downloaded = read
+            zipFile.delete(); onProgress(100, downloaded, totalSize); params
         }
-        onProgress(82, downloaded, totalSize)
-        var params = 0
-        ZipInputStream(java.io.BufferedInputStream(zipFile.inputStream())).use { zip ->
-            while (true) {
-                val entry = zip.nextEntry ?: break
-                val name = entry.name
-                if ((name.endsWith(".param") || name.endsWith(".bin")) &&
-                    name.contains("models-se/")) {
-                    val dst = File(root, File(name).name)
-                    dst.outputStream().use { out -> zip.copyTo(out, 64 * 1024) }
-                    if (dst.extension == "param") params++
-                }
-            }
-        }
-        zipFile.delete()
-        onProgress(100, downloaded, totalSize)
-        params
-    }
-
 }

@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.chengxiang.local.data.MediaExporter
+import com.chengxiang.local.data.ModelCatalog
 import com.chengxiang.local.data.ModelRepository
 import com.chengxiang.local.engine.LocalEngine
 import com.chengxiang.local.engine.VideoProcessor
@@ -49,23 +50,6 @@ private val Surface = Color(0xFF11171F)
 private val Ivory = Color(0xFFF2EDE3)
 private val Muted = Color(0xFF8A929D)
 
-private data class LocalModel(
-    val label: String, val sharpen: Float, val denoise: Float, val detail: Float,
-    val preferDenoise: Boolean,
-)
-
-private val LocalModels = listOf(
-    LocalModel("衡 · 通用", 20f, 16f, 26f, false),
-    LocalModel("真 · 保真", 10f, 8f, 12f, false),
-    LocalModel("微 · 低清", 28f, 28f, 32f, true),
-    LocalModel("复 · 老照片", 16f, 24f, 20f, true),
-    LocalModel("绘 · 线条", 8f, 6f, 16f, false),
-    LocalModel("文 · 文字", 6f, 4f, 12f, false),
-    LocalModel("颜 · 人脸", 14f, 18f, 18f, true),
-    LocalModel("净 · 降噪", 10f, 40f, 18f, true),
-    LocalModel("解 · 去块", 12f, 24f, 24f, true),
-    LocalModel("夜 · 低照", 8f, 45f, 22f, true),
-)
 
 @Composable
 fun ChengXiangScreen() {
@@ -87,10 +71,10 @@ fun ChengXiangScreen() {
     var modelTick by remember { mutableIntStateOf(0) }
     var progress by remember { mutableIntStateOf(0) }
     var status by remember { mutableStateOf("从相册选择照片开始") }
-    var model by remember { mutableStateOf(LocalModels.first()) }
+    var model by remember { mutableStateOf(ModelCatalog.models.first()) }
     var scale by remember { mutableIntStateOf(2) }
     val cModel = remember(scale, mode, modelTick, model) {
-        if (mode == "C") ModelRepository.findModel(context, scale, model.preferDenoise) else null
+        if (mode == "C") ModelRepository.findModel(context, model, scale) else null
     }
     var sharpen by remember { mutableFloatStateOf(20f) }
     var denoise by remember { mutableFloatStateOf(16f) }
@@ -145,7 +129,7 @@ fun ChengXiangScreen() {
                 downloading = true; downloadPct = 0
                 scope.launch {
                     runCatching {
-                        ModelRepository.download(context) { p, read, total ->
+                        ModelRepository.downloadSpec(context, model) { p, read, total ->
                             downloadPct = p; downloadRead = read; downloadTotal = total
                         }
                         modelTick++
@@ -158,7 +142,7 @@ fun ChengXiangScreen() {
                     when {
                         downloading -> if (downloadTotal > 0) "下载模型 $downloadPct% · ${downloadRead / 1048576}/${downloadTotal / 1048576}MB" else "连接模型服务器…"
                         cModel != null -> "C 模型就绪 · ${cModel.name}"
-                        else -> "下载 C 模型包（约46MB）"
+                        else -> "下载 ${model.label}（约${model.sizeMb}MB）"
                     }, color = if (cModel != null) Amber else Ivory
                 )
             }
@@ -289,7 +273,7 @@ fun ChengXiangScreen() {
         Spacer(Modifier.height(14.dp))
         Text("模型", color = Amber, fontSize = 10.sp, letterSpacing = 2.sp)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            LocalModels.forEach { m ->
+            ModelCatalog.models.forEach { m ->
                 Text(m.label, color = if (model == m) Ink else Muted,
                     modifier = Modifier.clip(RoundedCornerShape(8.dp))
                         .background(if (model == m) Amber else Surface)
@@ -347,6 +331,23 @@ fun ChengXiangScreen() {
             Switch(checked = focusFix, onCheckedChange = { focusFix = it })
         }
         SliderRow("输出质量", quality.toFloat(), 60f, 100f) { quality = it.toInt() }
+        Spacer(Modifier.height(12.dp))
+        Text("模型 / 领域", color = Amber, fontSize = 10.sp, letterSpacing = 2.sp)
+        Spacer(Modifier.height(6.dp))
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ModelCatalog.models.forEach { m ->
+                Text(m.label, color = if (model.id == m.id) Ink else Muted,
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                        .background(if (model.id == m.id) Amber else Surface)
+                        .clickable {
+                            model = m
+                            sharpen = m.sharpen; denoise = m.denoise; detail = m.detail
+                        }.padding(horizontal = 12.dp, vertical = 8.dp))
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text("${model.domain} · 原生 ${model.nativeScale}x · 约 ${model.sizeMb}MB · ${model.note}",
+            color = Muted, fontSize = 10.sp)
         Spacer(Modifier.height(8.dp))
         Text("防崩坏：不做生成式人脸、不自动调色；锐化受局部极值夹紧。C 模式人脸特写建议切 A。",
             color = Muted, fontSize = 10.sp)
