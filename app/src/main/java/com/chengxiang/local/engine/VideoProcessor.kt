@@ -110,6 +110,8 @@ class VideoProcessor(private val context: Context) {
             if (!it.open(ncnnModel, gpu = true, threads = 4)) { it.close(); error("NCNN 模型启动失败") }
         } else null
         var ncnnGpu = ncnn != null
+        val thermal = (context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager)?.currentThermalStatus ?: 0
+        val ncnnTile = if (thermal >= 3) 128 else 256
         var prevSmall: IntArray? = null
         var prevProc: Bitmap? = null
         var lastPts = 0L
@@ -198,13 +200,14 @@ class VideoProcessor(private val context: Context) {
                             image.close()
                             bmp = rotate(bmp, rotation)
                             bmp = stabilize(bmp, prevSmall, stabilize) { prevSmall = it }
+                            if (lastSceneCut) { prevProc?.recycle(); prevProc = null }
                             var processed = if (ncnn != null) {
-                                var up = ncnn.upscale(bmp, scale, 256)
+                                var up = ncnn.upscale(bmp, scale, ncnnTile)
                                 if (up == null && ncnnGpu) {
                                     ncnn.close(); ncnnGpu = false
                                     ncnn = NcnnEngine()
                                     if (ncnn.open(ncnnModel!!, gpu = false, threads = 4)) {
-                                        up = ncnn.upscale(bmp, scale, 256)
+                                        up = ncnn.upscale(bmp, scale, ncnnTile)
                                     } else { ncnn.close(); ncnn = null }
                                 }
                                 if (up != null) {
@@ -397,15 +400,24 @@ class VideoProcessor(private val context: Context) {
     private fun scaleBitmap(bmp: Bitmap, w: Int, h: Int): Bitmap =
         if (bmp.width == w && bmp.height == h) bmp else Bitmap.createScaledBitmap(bmp, w, h, true).also { bmp.recycle() }
 
-    /** Small translation-only auto-crop stabiliser. */
+    private var lastSceneCut = false
+
+    /** Small translation-only auto-crop stabiliser with scene-cut reset. */
     private fun stabilize(src: Bitmap, prev: IntArray?, enabled: Boolean,
                           save: (IntArray) -> Unit): Bitmap {
+        lastSceneCut = false
         val smallW = 96
         val smallH = max(1, (src.height.toFloat() / src.width * smallW).roundToInt())
         val small = Bitmap.createScaledBitmap(src, smallW, smallH, true)
         val gray = IntArray(smallW * smallH) { i -> small.getPixel(i % smallW, i / smallW).let {
             ((Color.red(it) * 299 + Color.green(it) * 587 + Color.blue(it) * 114) / 1000) } }
         small.recycle()
+        if (prev != null) {
+            var diff = 0L; var n = 0
+            for (i in gray.indices) { diff += abs(gray[i] - prev[i]); n++ }
+            lastSceneCut = n > 0 && diff / n > 34
+            if (lastSceneCut) { save(gray); return src }
+        }
         if (!enabled || prev == null) { save(gray); return src }
         var bestX = 0; var bestY = 0; var best = Long.MAX_VALUE
         for (dy in -3..3) for (dx in -3..3) {
