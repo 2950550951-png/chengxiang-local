@@ -80,8 +80,18 @@ class VideoProcessor(private val context: Context) {
         decoder.configure(vf, null, null, 0)
         decoder.start()
         val encoder = MediaCodec.createEncoderByType("video/avc")
+        val colorFormat = run {
+            val caps = encoder.codecInfo.getCapabilitiesForType("video/avc")
+            when {
+                caps.colorFormats.contains(MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar) ->
+                    MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar
+                caps.colorFormats.contains(MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Planar) ->
+                    MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Planar
+                else -> MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible
+            }
+        }
         val ef = MediaFormat.createVideoFormat("video/avc", outW, outH).apply {
-            setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
+            setInteger(MediaFormat.KEY_COLOR_FORMAT, colorFormat)
             val q = quality.coerceIn(60, 100) / 100f
             setInteger(MediaFormat.KEY_BIT_RATE, max(3_000_000, (outW.toLong() * outH * q * 6).toInt()))
             setInteger(MediaFormat.KEY_FRAME_RATE, fps)
@@ -135,10 +145,15 @@ class VideoProcessor(private val context: Context) {
             while (attempts++ < 100) {
                 val idx = encoder.dequeueInputBuffer(10000)
                 if (idx < 0) continue
-                val image = encoder.getInputImage(idx)
-                if (image == null) { encoder.queueInputBuffer(idx, 0, 0, pts, 0); return }
-                fillYuv(image, bmp)
-                encoder.queueInputBuffer(idx, 0, 0, pts, 0)
+                if (colorFormat == MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible) {
+                    val image = encoder.getInputImage(idx) ?: error("编码器不提供输入 Image")
+                    fillYuv(image, bmp)
+                    encoder.queueInputBuffer(idx, 0, 0, pts, 0)
+                } else {
+                    val buf = encoder.getInputBuffer(idx) ?: error("编码器输入 Buffer 为空")
+                    fillYuvBuffer(buf, bmp, outW, outH, colorFormat == MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar)
+                    encoder.queueInputBuffer(idx, 0, outW * outH * 3 / 2, pts, 0)
+                }
                 return
             }
             error("编码器输入超时")
@@ -397,6 +412,34 @@ class VideoProcessor(private val context: Context) {
             out[y * w + x] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
         }
         return Bitmap.createBitmap(out, w, h, Bitmap.Config.ARGB_8888)
+    }
+
+    private fun fillYuvBuffer(buffer: ByteBuffer, bmp: Bitmap, w: Int, h: Int, semiPlanar: Boolean) {
+        val scaled = if (bmp.width != w || bmp.height != h) Bitmap.createScaledBitmap(bmp, w, h, true) else bmp
+        val pixels = IntArray(w * h); scaled.getPixels(pixels, 0, w, 0, 0, w, h)
+        val y = ByteArray(w * h)
+        val u = ByteArray(w * h / 4)
+        val v = ByteArray(w * h / 4)
+        var ui = 0
+        for (yy in 0 until h) for (xx in 0 until w) {
+            val c = pixels[yy * w + xx]
+            val r = Color.red(c); val g = Color.green(c); val b = Color.blue(c)
+            val yv = (0.299 * r + 0.587 * g + 0.114 * b).toInt().coerceIn(0, 255)
+            y[yy * w + xx] = yv.toByte()
+            if (xx % 2 == 0 && yy % 2 == 0) {
+                u[ui] = (-0.169 * r - 0.331 * g + 0.5 * b + 128).toInt().coerceIn(0, 255).toByte()
+                v[ui] = (0.5 * r - 0.419 * g - 0.081 * b + 128).toInt().coerceIn(0, 255).toByte()
+                ui++
+            }
+        }
+        buffer.clear()
+        buffer.put(y)
+        if (semiPlanar) {
+            for (i in u.indices) { buffer.put(u[i]); buffer.put(v[i]) }
+        } else {
+            buffer.put(u); buffer.put(v)
+        }
+        if (scaled !== bmp) scaled.recycle()
     }
 
     private fun fillYuv(image: Image, bmp: Bitmap) {
