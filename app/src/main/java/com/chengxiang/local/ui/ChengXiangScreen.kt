@@ -379,6 +379,14 @@ fun ChengXiangScreen() {
                 Text(if (running) "$progress%" else tr("开始修复", "Start"), color = Ink)
             }
         }
+        if (running) {
+            TextButton(onClick = {
+                runId++
+                processJob?.cancel(); processJob = null
+                running = false
+                status = "已取消"
+            }) { Text(tr("取消处理", "Cancel"), color = Color(0xFFE18374)) }
+        }
         Spacer(Modifier.height(8.dp))
         if (running) {
             LinearProgressIndicator(progress = { progress.coerceIn(0, 100) / 100f },

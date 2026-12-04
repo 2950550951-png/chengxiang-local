@@ -42,7 +42,7 @@ class LocalEngine(private val context: Context) {
                 src.recycle()
             }
             if (mode == "C" && ncnnModel != null) {
-                onProgress(18, "NCNN Vulkan 分块推理")
+                onProgress(18, if (cpuOnly) "NCNN CPU 分块推理（很慢）" else "NCNN Vulkan 分块推理")
                 fun infer(gpu: Boolean): Bitmap? {
                     val engine = NcnnEngine()
                     return try {
