@@ -84,7 +84,7 @@ fun ChengXiangScreen() {
     var status by remember { mutableStateOf("从相册选择照片开始") }
     var lastReport by remember { mutableStateOf("") }
     var rifeEnabled by remember { mutableStateOf(false) }
-    var cpuSafe by remember { mutableStateOf(false) }
+    var cpuSafe by remember { mutableStateOf(true) }
     var gpuSafe by remember { mutableStateOf(true) }
     var rifeDownloading by remember { mutableStateOf(false) }
     var rifePct by remember { mutableIntStateOf(0) }
@@ -194,7 +194,7 @@ fun ChengXiangScreen() {
                             val testBmp = android.graphics.Bitmap.createBitmap(32, 32, android.graphics.Bitmap.Config.ARGB_8888)
                             testBmp.eraseColor(android.graphics.Color.GRAY)
                             val tester = NcnnEngine()
-                            val opened = tester.open(loaded, gpu = true, threads = 4)
+                            val opened = tester.open(loaded, gpu = true, threads = 4, safe = true)
                             val testOut = if (opened) tester.upscale(testBmp, scale.coerceAtMost(2), 64) else null
                             tester.close(); testBmp.recycle(); testOut?.recycle()
                             status = if (testOut != null) "模型自检通过 · ${model.label}" else "模型自检失败：推理返回空"
@@ -510,7 +510,7 @@ fun ChengXiangScreen() {
                             val b = android.graphics.Bitmap.createBitmap(64, 64, android.graphics.Bitmap.Config.ARGB_8888)
                             a.eraseColor(android.graphics.Color.DKGRAY); b.eraseColor(android.graphics.Color.LTGRAY)
                             val eng = RifeEngine()
-                            var ok = eng.open(rm, gpu = true, threads = 4)
+                            var ok = eng.open(rm, gpu = false, threads = 4)
                             var mid = if (ok) eng.interpolate(a, b) else null
                             if (mid == null) { eng.close(); ok = eng.open(rm, gpu = false, threads = 4); mid = if (ok) eng.interpolate(a, b) else null }
                             eng.close(); a.recycle(); b.recycle(); mid?.recycle()
