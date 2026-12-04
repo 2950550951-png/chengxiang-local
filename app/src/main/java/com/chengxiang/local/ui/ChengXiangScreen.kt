@@ -86,6 +86,7 @@ fun ChengXiangScreen() {
     var rifeEnabled by remember { mutableStateOf(false) }
     var cpuSafe by remember { mutableStateOf(true) }
     var gpuSafe by remember { mutableStateOf(true) }
+    var liteRt by remember { mutableStateOf(true) }
     var rifeDownloading by remember { mutableStateOf(false) }
     var rifePct by remember { mutableIntStateOf(0) }
     var rifeTick by remember { mutableIntStateOf(0) }
@@ -232,6 +233,11 @@ fun ChengXiangScreen() {
                 color = Muted, fontSize = 10.sp)
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(tr("LiteRT 2x 快速内置模型", "LiteRT 2x built-in fast model"), color = Ivory, fontSize = 12.sp)
+            Spacer(Modifier.weight(1f))
+            Switch(checked = liteRt, onCheckedChange = { liteRt = it })
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Text(tr("C 安全模式（CPU，防 Vulkan 闪退）", "C safe mode (CPU, avoid Vulkan crash)"), color = Ivory, fontSize = 12.sp)
             Spacer(Modifier.weight(1f))
             Switch(checked = cpuSafe, onCheckedChange = { cpuSafe = it })
@@ -351,7 +357,7 @@ fun ChengXiangScreen() {
                             val file = engine.enhance(imageUri!!, scale, sharpen, denoise, detail, format, quality,
                                 mode = mode, ncnnModel = cModel, chroma = chroma, artifact = artifact,
                                 grain = grain, faceProtect = faceProtect, preDownscale = preDownscale,
-                                faceDetail = faceDetail, cpuOnly = cpuSafe, gpuSafe = gpuSafe) { p, s ->
+                                faceDetail = faceDetail, cpuOnly = cpuSafe, gpuSafe = gpuSafe, liteRt = liteRt) { p, s ->
                                 scope.launch { if (thisRun == runId) { progress = p; status = s } }
                             }
                             if (thisRun != runId) { file.delete(); return@launch }

@@ -23,7 +23,7 @@ class LocalEngine(private val context: Context) {
                         artifact: Float = 20f, grain: Float = 0f,
                         faceProtect: Boolean = true, preDownscale: Boolean = false,
                         qualityOverride: Int = 94, faceDetail: Boolean = false, cpuOnly: Boolean = false,
-                        gpuSafe: Boolean = false,
+                        gpuSafe: Boolean = false, liteRt: Boolean = false,
                         onProgress: (Int, String) -> Unit): File =
         withContext(Dispatchers.Default) {
             onProgress(5, "解码原片")
@@ -41,7 +41,18 @@ class LocalEngine(private val context: Context) {
                     (src.height * 0.85f).toInt(), true)
                 src.recycle()
             }
-            if (mode == "C" && ncnnModel != null) {
+            var liteDone = false
+            if (mode == "C" && liteRt) {
+                onProgress(16, "LiteRT 2x 快速推理")
+                val lite = LiteRtEngine(context)
+                if (lite.open(useGpu = !cpuOnly)) {
+                    val up = lite.upscale(working, effectiveScale)
+                    if (up != null) { working.recycle(); working = up; liteDone = true }
+                }
+                lite.close()
+                if (!liteDone) onProgress(18, "LiteRT 失败，回退 NCNN")
+            }
+            if (!liteDone && mode == "C" && ncnnModel != null) {
                 onProgress(18, if (cpuOnly) "NCNN CPU 分块推理（很慢）" else "NCNN Vulkan 分块推理")
                 fun infer(gpu: Boolean): Bitmap? {
                     val engine = NcnnEngine()
@@ -61,7 +72,7 @@ class LocalEngine(private val context: Context) {
                 } else {
                     onProgress(30, "NCNN 推理失败，回退本地基线")
                 }
-            } else {
+            } else if (!liteDone) {
                 onProgress(25, "本地基线缩放")
                 val scaled = Bitmap.createScaledBitmap(src, targetW, targetH, true)
                 if (scaled !== src) src.recycle()
